@@ -718,6 +718,60 @@ async function main() {
   check(cleared.speed === null && cleared.summary === 'Speed: no record yet', 'Clear log clears the speed record too', JSON.stringify([cleared.speed, cleared.summary]));
   shot('route-screen-after-clear');
 
+  // ---- A station of the user's own, at the phone's location, and a route made by hand with it: both stay on the
+  // phone, and the route comes back with the app.
+  await page.run(`const card = document.getElementById('mine-card'); card.open = true; card.scrollIntoView({block: 'start'});`);
+  await sleep(800);
+  await tap(page, '#mine-here');
+  let herePlace = '';
+  for (let wait = 0; wait < 20 && !herePlace; wait++) {
+    setFix(25.58, 84.9);
+    await sleep(1000);
+    herePlace = await page.run(`return document.getElementById('mine-place').value;`);
+  }
+  const hereSaid = await page.run(`return document.getElementById('mine-status').textContent;`);
+  check(/^25\.58\d*, 84\.9\d*$/.test(herePlace), "Use my location puts the phone's position in the Location box", `${herePlace} | ${hereSaid}`);
+  await page.run(`
+    document.getElementById('mine-name').value = 'E2E Halt';
+    document.getElementById('mine-code').value = 'eeh';
+    if (!document.getElementById('mine-place').value) document.getElementById('mine-place').value = '25.58, 84.9';`);
+  await tap(page, '#mine-save');
+  await sleep(500);
+  const added = await page.run(`return {said: document.getElementById('mine-status').textContent, kept: JSON.parse(localStorage.getItem('safar-my-stations') || '[]'),
+    rows: Array.from(document.querySelectorAll('#mine-list li span')).map(span => span.textContent)};`);
+  log('station added:', JSON.stringify(added));
+  check(added.kept.length === 1 && added.kept[0].code === 'EEH' && /^Saved: E2E Halt \(EEH\) at 25\.58/.test(added.said) && added.rows.length === 1,
+    'a station is added with its location and listed', added.said);
+  shot('station-added');
+  await page.run(`const card = document.getElementById('hand-card'); card.open = true; card.scrollIntoView({block: 'start'});`);
+  for (const code of ['PNBE', 'ARA', 'EEH'])
+    await page.run(`const box = document.getElementById('hand-station'); box.value = '${code}'; box.dispatchEvent(new Event('input'));
+      document.getElementById('hand-station-options').firstElementChild.click(); document.getElementById('hand-add').click();`);
+  const handNames = await page.run(`return Array.from(document.querySelectorAll('#hand-list li span')).map(span => span.textContent);`);
+  check(handNames.length === 3 && handNames[0].endsWith('(PNBE)') && handNames[1] === 'E2E Halt (EEH)' && handNames[2].endsWith('(ARA)'),
+    'a station added to a route by hand goes in its place along it', handNames.join(' / '));
+  await page.run(`document.getElementById('hand-name').value = 'E2E route'; document.getElementById('hand-use').scrollIntoView({block: 'center'});`);
+  await sleep(600);
+  shot('route-by-hand');
+  await tap(page, '#hand-use');
+  await sleep(1000);
+  const byHand = await page.run(`return {screens: [document.getElementById('route-screen').hidden, document.getElementById('main-screen').hidden],
+    rows: Array.from(document.querySelectorAll('#route-list li')).map(li => li.textContent.trim()), note: document.getElementById('route-note').textContent};`);
+  check(byHand.screens[0] === true && byHand.screens[1] === false && byHand.rows.length === 3 && byHand.rows[1] === 'E2E Halt (EEH)',
+    'Use this route makes the route by hand the route in use', byHand.note);
+  page.close();
+  shell(`am force-stop ${PACKAGE}`);
+  await sleep(1500);
+  launch();
+  page = await openPage();
+  await sleep(3000);
+  const reopened = await page.run(`return {rows: Array.from(document.querySelectorAll('#route-list li')).map(li => li.textContent.trim()),
+    mine: Array.from(document.querySelectorAll('#mine-list li span')).map(span => span.textContent),
+    routes: Array.from(document.querySelectorAll('#my-routes li span')).map(span => span.textContent)};`);
+  log('after the app was opened again:', JSON.stringify(reopened));
+  check(reopened.rows[1] === 'E2E Halt (EEH)' && reopened.mine.length === 1 && reopened.routes[0] === 'E2E route · 3 stations',
+    'the station, the route by hand and My routes are there after the app is opened again', JSON.stringify(reopened));
+
   await untilUntied('a second start of the app', 20000);
   page.close();
 }

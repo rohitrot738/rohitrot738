@@ -18,15 +18,16 @@ function setup(fetch, saved, capacitor = null, screen = null) {
   const document = {getElementById(id) { return elements[id] ||= element(); }, createElement: element, body: elements.body = element()};
   const store = new Map(saved || []);
   const localStorage = {getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)};
-  const watches = [];
+  const watches = [], currents = [];
   const geolocation = {
     watchPosition(success, error, options) { watches.push({success, error, options}); return watches.length; },
-    clearWatch(id) { watches[id - 1].cleared = true; }
+    clearWatch(id) { watches[id - 1].cleared = true; },
+    getCurrentPosition(success, error, options) { currents.push({success, error, options}); }
   };
   const context = {document, localStorage, navigator: {geolocation}, window: {Capacitor: capacitor, ...screen}, fetch, AbortController, setTimeout, clearTimeout, setInterval: (fn, ms) => { (elements.intervals ||= []).push({fn, ms}); elements.clockTick = fn; return 0; }, String,
     console, Date, Math, Number, JSON, Blob, URL, confirm: () => true};
   vm.runInNewContext(script, context);
-  return {elements, store, watches, context};
+  return {elements, store, watches, currents, context};
 }
 
 // A route-list row is <li><label><input type=checkbox><span>name</span></label></li>.
@@ -561,6 +562,13 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   badRoute.elements.destination.value = 'C';
   await badRoute.elements['find-route'].onclick();
   assert.match(badRoute.elements['route-status'].textContent, /no path found between these stations/);
+  assert.match(badRoute.elements['route-status'].textContent, /Try another station nearby, or make the route by hand below\.$/);
+  assert.equal(badRoute.elements['hand-card'].open, true);
+  assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)', 'C (C)']);
+  // A route by hand begun is left as it is.
+  badRoute.elements['hand-list'].children[1].children[3].onclick();
+  await badRoute.elements['find-route'].onclick();
+  assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)']);
 
   // The bundled data: the stations from the bug report route to each other, with no link of their own in the
   // OSM graph (the OSM-only station joins its nearest linked neighbour), and step station by station.
@@ -1767,6 +1775,345 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   free.watches[0].success(at(25.5560, 83.9300, 200000));
   assert.match(free.elements.next.textContent, /Next station \(estimated from direction\): .+\), \d+\.\d\d km/);
   assert.doesNotMatch(free.elements.next.textContent, /BUXAR/);
+  // ---- Stations the user adds, with their location, and routes made by hand: for a station the lists do not have
+  // and a route Find route cannot make. Both stay on the phone. A station added is found, routed and logged like any
+  // other, with the source "Added by you".
+  {
+    const myFetch = async url => url === 'osm-station-routes.json'
+      ? {ok: true, json: async () => ({schema_version: 1, stations_unreviewed: true, edges: [['A', 'B', 11120]]})}
+      : stationFetcher([['A', 'Alpha', 28, 77], ['B', 'Bravo', 28.1, 77], ['MGS', 'Mughal Sarai Jn', 25.27, 83.12]])(url);
+    const mine = setup(myFetch);
+    await flush();
+    const el = id => mine.context.document.getElementById(id);   // also a box the app has not touched yet
+    const said = () => el('mine-status').textContent, handSaid = () => el('hand-status').textContent;
+    const kept = () => JSON.parse(mine.store.get('safar-my-stations') || '[]');
+    const myRoutes = () => JSON.parse(mine.store.get('safar-my-routes') || '[]');
+    const fill = (name, code, place) => { el('mine-name').value = name; el('mine-code').value = code; el('mine-place').value = place; };
+    const boxes = () => ['mine-name', 'mine-code', 'mine-place'].map(id => el(id).value);
+    const pick = (input, text) => {
+      el(input).value = text;
+      el(input).oninput();
+      el(input + '-options').children[0].onclick();
+    };
+    const findRoute = async (from, to) => { pick('origin', from); pick('destination', to); await el('find-route').onclick(); };
+    const routeRows = () => el('route-list').children.map(rowName);
+    const handRows = () => el('hand-list').children.map(li => li.children[0].textContent);
+    const handButton = (row, n) => el('hand-list').children[row].children[n];   // 1 ↑, 2 ↓, 3 ✕
+    const addHand = text => { pick('hand-station', text); el('hand-add').onclick(); };
+    const mineRow = i => el('mine-list').children[i];                             // 1 Edit, 2 Delete
+    const myRouteRows = () => el('my-routes').children.map(li => li.children[0].textContent);
+    const myRouteRow = i => el('my-routes').children[i];                          // 1 Use, 2 Edit, 3 Delete
+
+    await findRoute('alpha', 'bravo');
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Bravo (B)']);
+    assert.equal(el('mine-title').hidden, true);
+
+    // What is not saved, and why.
+    fill('', '', '28.04, 77.0');
+    el('mine-save').onclick();
+    assert.equal(said(), 'Type the station name.');
+    fill('Middle Halt', 'M-1', '28.04, 77.0');
+    el('mine-save').onclick();
+    assert.equal(said(), 'A station code has only letters and digits, at most 6 (like MDH); or leave it empty.');
+    fill('Middle Halt', 'b', '28.04, 77.0');
+    el('mine-save').onclick();
+    assert.equal(said(), 'The code B is already used by Bravo (B). Use another code, or leave it empty.');
+    fill('Middle Halt', 'ddu', '28.04, 77.0');   // the code MGS was renamed to
+    el('mine-save').onclick();
+    assert.equal(said(), 'The code DDU is already used by Mughal Sarai Jn (MGS). Use another code, or leave it empty.');
+    for (const place of ['', 'near the river', '28.04', '95.5, 77.1', '28.04, 190.5', '0.000000, 0.000000']) {
+      fill('Middle Halt', '', place);
+      el('mine-save').onclick();
+      assert.equal(said(), 'Location not understood. Paste it as two numbers, latitude first (like 25.5489, 84.6626), ' +
+        'or a map link with the place in it, or tap Use my location.', place);
+    }
+    fill('Middle Halt', '', 'https://maps.app.goo.gl/AbCdEf123');
+    el('mine-save').onclick();
+    assert.equal(said(), 'This link has no location in it. In Google Maps, touch and hold the place, copy the two numbers ' +
+      'shown (like 25.5489, 84.6626) and paste them here.');
+    assert.equal(mine.store.has('safar-my-stations'), false);
+
+    // Saved: the name tidied, the code in capitals, and the nearest station named so a mistyped place shows up.
+    fill('  Middle   Halt ', 'mdh', '28.04, 77.0');
+    el('mine-save').onclick();
+    const middle = kept()[0];
+    assert.match(middle.id, /^MY:\w+$/);
+    assert.deepEqual(kept(), [{id: middle.id, name: 'Middle Halt', code: 'MDH', lat: 28.04, lon: 77}]);
+    assert.equal(said(), 'Saved: Middle Halt (MDH) at 28.04000, 77.00000, 4.4 km from Alpha (A). Search finds it like any other station.');
+    assert.deepEqual(boxes(), ['', '', '']);
+    assert.equal(mineRow(0).children[0].textContent, 'Middle Halt (MDH) · 28.04000, 77.00000');
+    assert.equal(el('mine-title').hidden, false);
+    // Find route takes it in where it lies on the line between two stations of the route.
+    await findRoute('alpha', 'bravo');
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+
+    // The location as typed or pasted: numbers, degrees, or a map link (its pin before the middle of the map).
+    const place = text => { const p = mine.context.readPlace(text); return p && [+p.lat.toFixed(6), +p.lon.toFixed(6)]; };
+    for (const [text, want] of [
+      ['25.5489, 84.6626', [25.5489, 84.6626]],
+      ['25.5489 84.6626', [25.5489, 84.6626]],
+      ['geo:25.5489,84.6626', [25.5489, 84.6626]],
+      ['https://maps.google.com/?q=25.5489%2C84.6626', [25.5489, 84.6626]],
+      ['https://www.google.com/maps/search/25.5489,+84.6626?entry=tts', [25.5489, 84.6626]],
+      ['https://www.google.com/maps/place/X/@25.6,85.1,15z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d25.6026!4d85.1376', [25.6026, 85.1376]],
+      [`25°32'56.0"N 84°37'45.4"E`, [25.548889, 84.629278]],
+      ['25°32′56″N 84°37′45″E', [25.548889, 84.629167]],
+      ['25°32’56”N 84°37’45”E', [25.548889, 84.629167]],
+      [`25°32'56''N 84°37'45''E`, [25.548889, 84.629167]],
+      [`https://www.google.com/maps/place/25%C2%B032'56.0%22N+84%C2%B037'45.4%22E`, [25.548889, 84.629278]],
+      ['25.549°N, 84.629°E', [25.549, 84.629]],
+      ['33°52′S 151°12′E', [-33.866667, 151.2]],
+      ['84°37′45″E 25°32′56″N', [25.548889, 84.629167]],
+      ['-33.8688, 151.2093', [-33.8688, 151.2093]],
+      ['28.05, 77', [28.05, 77]],
+      ['125.5, 84.6', null],
+      ['Platform 2, 3 km away', null],
+      ['Platform No.1 is 25 m away', null]
+    ]) assert.deepEqual(place(text), want, text);
+
+    fill('Quiet Halt', '', 'https://www.google.com/maps/place/Quiet/@28.2,77.3,15z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d28.15!4d77.0');
+    el('mine-save').onclick();
+    assert.deepEqual(kept().map(s => [s.name, s.code, s.lat, s.lon]), [['Middle Halt', 'MDH', 28.04, 77], ['Quiet Halt', undefined, 28.15, 77]]);
+    assert.equal(said(), 'Saved: Quiet Halt at 28.15000, 77.00000, 5.6 km from Bravo (B). Search finds it like any other station.');
+    // Search offers them, marked; one with no code shows none.
+    el('origin').value = 'halt';
+    el('origin').oninput();
+    assert.deepEqual(el('origin-options').children.map(o => o.textContent), ['Quiet Halt — added by you', 'Middle Halt (MDH) — added by you']);
+    // One off every link joins the network at its nearest stations, as a station of the lists does.
+    await findRoute('alpha', 'quiet');
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt']);
+
+    // Use my location: the phone's position into the box, to check before saving.
+    el('mine-here').onclick();
+    assert.equal(mine.currents.length, 1);
+    assert.equal(mine.currents[0].options.enableHighAccuracy, true);
+    assert.equal(said(), 'Finding your location...');
+    mine.currents[0].success({coords: {latitude: 28.123456789, longitude: 77.0000004, accuracy: 7.6}, timestamp: 1});
+    assert.equal(el('mine-place').value, '28.123457, 77.000000');
+    assert.equal(said(), 'Your location (±8 m) is in the Location box. Type the name, then tap Save station.');
+    el('mine-here').onclick();
+    mine.currents[1].success({coords: {latitude: 28.2, longitude: 77.1, accuracy: 240}, timestamp: 2});
+    assert.equal(el('mine-place').value, '28.200000, 77.100000');
+    assert.equal(said(), 'Your location (±240 m) is in the Location box, but it may be off by that much. Wait under the open ' +
+      'sky and tap Use my location again, or paste the location.');
+    el('mine-here').onclick();
+    mine.currents[2].error({code: 3});
+    assert.equal(said(), 'Your location was not found. Turn on the GPS and allow location for the app, or paste the location.');
+    const geolocation = mine.context.navigator.geolocation;
+    mine.context.navigator.geolocation = undefined;
+    el('mine-here').onclick();
+    assert.equal(said(), 'This phone gives no location here. Paste the location instead.');
+    mine.context.navigator.geolocation = geolocation;
+
+    // A route by hand: each station goes in its place along the route; ↑ ↓ ✕ change it.
+    el('hand-use').onclick();
+    assert.equal(handSaid(), 'Add at least two stations, in the order the train goes.');
+    el('hand-station').value = 'nowhere';
+    el('hand-add').onclick();
+    assert.equal(handSaid(), 'Type a station and tap it in the list below.');
+    addHand('alpha');
+    el('hand-use').onclick();
+    assert.equal(handSaid(), 'Add at least two stations, in the order the train goes.');
+    addHand('bravo');
+    addHand('mdh');
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+    assert.equal(handSaid(), 'Middle Halt (MDH) added in its place along the route. ↑ ↓ change the order.');
+    assert.equal(el('hand-station').value, '');
+    addHand('alpha');
+    assert.equal(handSaid(), 'Alpha (A) is already on this route.');
+    assert.deepEqual([handButton(0, 1).disabled, handButton(0, 2).disabled, handButton(2, 1).disabled, handButton(2, 2).disabled],
+      [true, false, false, true]);
+    handButton(0, 2).onclick();
+    assert.deepEqual(handRows(), ['Middle Halt (MDH)', 'Alpha (A)', 'Bravo (B)']);
+    handButton(1, 1).onclick();
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+    addHand('mgs');      // beyond the first station: before it
+    assert.deepEqual(handRows(), ['Mughal Sarai Jn (MGS)', 'Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+    handButton(0, 3).onclick();
+    fill('Third Halt', '', '28.3, 77');
+    el('mine-save').onclick();
+    addHand('third');
+    addHand('quiet');
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt', 'Third Halt']);
+    // Use this route: it is the route now, as one found would be, and is kept in My routes. The boxes above show
+    // its ends, with no via station.
+    el('add-via').onclick();
+    el('via-1').value = 'Bravo (B)';
+    el('hand-name').value = ' Long ';
+    el('hand-use').onclick();
+    assert.deepEqual([el('via-1').value, el('via-row-1').hidden], ['', true]);
+    assert.equal(el('main-screen').hidden, false);
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt', 'Third Halt']);
+    assert.equal(el('route-note').textContent, 'Route ready (made by hand): 5 stations, about 33 km. Kept in My routes as "Long". ' +
+      'In the list above, untick any station you do not want logged.');
+    const ids = JSON.parse(mine.store.get('safar-my-stations')).map(s => s.id);
+    assert.deepEqual(JSON.parse(mine.store.get('safar-route')).route, ['A', ids[0], 'B', ids[1], ids[2]]);
+    assert.deepEqual([el('origin').value, el('destination').value], ['Alpha (A)', 'Third Halt']);
+    assert.deepEqual(myRoutes(), [{name: 'Long', ids: ['A', ids[0], 'B', ids[1], ids[2]]}]);
+    // No name: it is kept by its ends. The same name again (in any case) replaces the route kept under it.
+    handButton(4, 3).onclick();
+    handButton(3, 3).onclick();
+    el('hand-name').value = '';
+    el('hand-use').onclick();
+    assert.deepEqual(myRouteRows(), ['Long · 5 stations', 'Alpha to Bravo · 3 stations']);
+    handButton(1, 3).onclick();
+    el('hand-name').value = 'alpha TO bravo';
+    el('hand-use').onclick();
+    assert.deepEqual(myRoutes()[1], {name: 'alpha TO bravo', ids: ['A', 'B']});
+    assert.deepEqual(myRouteRows(), ['Long · 5 stations', 'alpha TO bravo · 2 stations']);
+    assert.equal(el('my-routes-title').hidden, false);
+    // My routes: Delete (after asking), Edit (back into the list above) and Use.
+    const asked = [];
+    mine.context.confirm = text => { asked.push(text); return false; };
+    myRouteRow(1).children[3].onclick();
+    assert.deepEqual(myRouteRows(), ['Long · 5 stations', 'alpha TO bravo · 2 stations']);
+    mine.context.confirm = text => { asked.push(text); return true; };
+    myRouteRow(1).children[3].onclick();
+    assert.deepEqual(asked, ['Delete the route "alpha TO bravo"?', 'Delete the route "alpha TO bravo"?']);
+    assert.deepEqual(myRouteRows(), ['Long · 5 stations']);
+    myRouteRow(0).children[2].onclick();
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt', 'Third Halt']);
+    assert.equal(el('hand-name').value, 'Long');
+    assert.equal(handSaid(), 'Editing "Long": change it, then tap Use this route.');
+    handButton(4, 3).onclick();
+    handButton(3, 3).onclick();
+    el('hand-name').value = 'Daily';
+    el('hand-use').onclick();
+    assert.deepEqual(myRouteRows(), ['Long · 5 stations', 'Daily · 3 stations']);
+    myRouteRow(0).children[1].onclick();
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt', 'Third Halt']);
+    assert.equal(el('route-note').textContent, 'Route ready (My routes: "Long"): 5 stations, about 33 km. ' +
+      'In the list above, untick any station you do not want logged.');
+    myRouteRow(1).children[1].onclick();
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+
+    // Edit: the boxes take the station; Save changes keeps its id, so routes keep it, and the route in use follows.
+    mineRow(0).children[1].onclick();
+    assert.deepEqual(boxes(), ['Middle Halt', 'MDH', '28.040000, 77.000000']);
+    assert.equal(el('mine-save').textContent, 'Save changes');
+    assert.equal(el('mine-cancel').hidden, false);
+    assert.equal(said(), 'Editing Middle Halt (MDH): change the boxes, then tap Save changes.');
+    el('mine-place').value = '28.05, 77';
+    el('mine-save').onclick();
+    assert.deepEqual(kept().map(s => [s.id, s.name, s.lat]), [[ids[0], 'Middle Halt', 28.05], [ids[1], 'Quiet Halt', 28.15], [ids[2], 'Third Halt', 28.3]]);
+    assert.match(said(), /^Saved: Middle Halt \(MDH\) at 28\.05000, 77\.00000, 5\.6 km from (Alpha \(A\)|Bravo \(B\))\./);
+    assert.equal(el('mine-save').textContent, 'Save station');
+    assert.equal(el('mine-cancel').hidden, true);
+    // Cancel leaves the station as it was, and the next Save adds a new one.
+    mineRow(1).children[1].onclick();
+    el('mine-cancel').onclick();
+    assert.deepEqual(boxes(), ['', '', '']);
+    assert.equal(el('mine-save').textContent, 'Save station');
+    assert.equal(el('mine-cancel').hidden, true);
+    assert.equal(said(), '');
+    fill('Fourth Halt', '', '28.045, 77');
+    el('mine-save').onclick();
+    assert.deepEqual(kept().map(s => [s.name, s.lat]), [['Middle Halt', 28.05], ['Quiet Halt', 28.15], ['Third Halt', 28.3], ['Fourth Halt', 28.045]]);
+    // The route by hand has the station at its new place too: one added between goes before it now.
+    addHand('fourth');
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Fourth Halt', 'Middle Halt (MDH)', 'Bravo (B)']);
+    handButton(1, 3).onclick();
+
+    // Tracking on the route: the station added is logged at its new place, with its source. While tracking, the
+    // route and the stations stay as they are.
+    el('start').onclick();
+    const watch = mine.watches[0];
+    watch.success(fix(28, 100000));
+    watch.success(fix(28.025, 160000));
+    watch.success(fix(28.05, 220000));
+    const during = [...mine.store];
+    el('hand-use').onclick();
+    assert.equal(handSaid(), 'Press Stop before changing the route; a visit in progress would not be saved.');
+    el('hand-status').textContent = '';
+    myRouteRow(0).children[1].onclick();
+    assert.equal(handSaid(), 'Press Stop before changing the route; a visit in progress would not be saved.');
+    mineRow(1).children[1].onclick();
+    el('mine-save').onclick();
+    assert.equal(said(), 'Press Stop before changing a station.');
+    el('mine-cancel').onclick();
+    mineRow(3).children[2].onclick();
+    assert.equal(said(), 'Press Stop before deleting a station.');
+    watch.success(fix(28.075, 280000));
+    watch.success(fix(28.1, 340000));
+    watch.success(fix(28.125, 400000));
+    el('stop').onclick();
+    const passed = JSON.parse(mine.store.get('trainlog')).find(e => e.id === ids[0]);
+    assert.deepEqual([passed.name, passed.code, passed.source, passed.type, passed.near], ['Middle Halt', 'MDH', 'Added by you', 'pass', 0]);
+    assert.deepEqual(kept().map(s => s.name), ['Middle Halt', 'Quiet Halt', 'Third Halt', 'Fourth Halt']);
+    // A journey on it goes on after the app is opened again.
+    const resumed = setup(myFetch, during);
+    assert.match(resumed.elements.status.textContent, /^The last tracking session was resumed/);
+    assert.deepEqual(resumed.elements['route-list'].children.map(rowName), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+    await flush();
+
+    // Delete: not a station of the route in use; one of a route kept asks first, and leaves the list above too.
+    mineRow(0).children[2].onclick();
+    assert.equal(said(), 'Middle Halt (MDH) is on the route in use. Remove that route first, or choose another one.');
+    addHand('third');
+    asked.length = 0;
+    mine.context.confirm = text => { asked.push(text); return false; };
+    mineRow(2).children[2].onclick();
+    assert.equal(kept().length, 4);
+    mine.context.confirm = text => { asked.push(text); return true; };
+    mineRow(2).children[1].onclick();      // a station being edited, deleted: the boxes are emptied
+    mineRow(2).children[2].onclick();
+    assert.deepEqual(boxes(), ['', '', '']);
+    assert.equal(el('mine-save').textContent, 'Save station');
+    mineRow(2).children[2].onclick();
+    assert.deepEqual(asked, ['Delete Third Halt? It is on 1 of your routes.', 'Delete Third Halt? It is on 1 of your routes.', 'Delete Fourth Halt?']);
+    assert.deepEqual(kept().map(s => s.name), ['Middle Halt', 'Quiet Halt']);
+    assert.equal(said(), 'Fourth Halt deleted.');
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+    el('origin').value = 'third';
+    el('origin').oninput();
+    assert.equal(el('origin-options').children.length, 0);
+    // A route kept with it: Use says so; Edit takes in the rest.
+    myRouteRow(0).children[1].onclick();
+    assert.equal(handSaid(), '"Long" cannot be used now: a station on it is not in the station list. Tap Edit to fix it.');
+    assert.deepEqual(routeRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)']);
+    myRouteRow(0).children[2].onclick();
+    assert.deepEqual(handRows(), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt']);
+    assert.equal(handSaid(), 'Editing "Long": stations not in the station list were left out.');
+    // When the phone has no room left, nothing is lost and the user is told.
+    const setItem = mine.context.localStorage.setItem;
+    mine.context.localStorage.setItem = (k, v) => { if (k.startsWith('safar-my-')) throw new Error('QuotaExceededError'); setItem(k, v); };
+    fill('Fifth Halt', '', '28.5, 77');
+    el('mine-save').onclick();
+    assert.equal(said(), 'Not saved: the phone has no room for it.');
+    assert.deepEqual(kept().map(s => s.name), ['Middle Halt', 'Quiet Halt']);
+    assert.equal(el('mine-list').children.length, 2);
+    assert.deepEqual(boxes(), ['Fifth Halt', '', '28.5, 77']);
+    el('hand-name').value = 'Full';
+    el('hand-use').onclick();
+    assert.equal(el('route-note').textContent, 'Route ready (made by hand): 4 stations, about 17 km. It could not be kept in My routes: ' +
+      'the phone has no room for it. In the list above, untick any station you do not want logged.');
+    assert.deepEqual(myRouteRows(), ['Long · 5 stations', 'Daily · 3 stations']);
+    mine.context.localStorage.setItem = setItem;
+
+    // All of it is there when the app is opened again.
+    const again = setup(myFetch, [...mine.store]);
+    await flush();
+    assert.deepEqual(again.elements['mine-list'].children.map(li => li.children[0].textContent),
+      ['Middle Halt (MDH) · 28.05000, 77.00000', 'Quiet Halt · 28.15000, 77.00000']);
+    assert.deepEqual(again.elements['my-routes'].children.map(li => li.children[0].textContent), ['Long · 5 stations', 'Daily · 3 stations']);
+    assert.deepEqual(again.elements['route-list'].children.map(rowName), ['Alpha (A)', 'Middle Halt (MDH)', 'Bravo (B)', 'Quiet Halt']);
+
+    // What is kept but not right is left out.
+    const junk = setup(myFetch, [
+      ['safar-my-stations', JSON.stringify([{id: 'MY:ok', name: 'Fine Halt', code: 'FNH', lat: 28.2, lon: 77},
+        {id: 'OSM:1', name: 'Wrong id', lat: 28.2, lon: 77}, {id: 'MY:n', name: '  ', lat: 28.2, lon: 77},
+        {id: 'MY:p', name: 'No place', lat: 'x', lon: 77}, {id: 'MY:f', name: 'Off the map', lat: 128.2, lon: 77}, 'junk', null])],
+      ['safar-my-routes', JSON.stringify([{name: 'Fine', ids: ['A', 'MY:ok']}, {name: 'One', ids: ['A']}, {ids: ['A', 'B']},
+        {name: 'Text', ids: 'AB'}, {name: 'Numbers', ids: [1, 2]}, null])]]);
+    await flush();
+    assert.deepEqual(junk.elements['mine-list'].children.map(li => li.children[0].textContent), ['Fine Halt (FNH) · 28.20000, 77.00000']);
+    assert.deepEqual(junk.elements['my-routes'].children.map(li => li.children[0].textContent), ['Fine · 2 stations']);
+    const broken = setup(myFetch, [['safar-my-stations', '{not json'], ['safar-my-routes', '{"name": "Not a list"}']]);
+    await flush();
+    assert.equal(broken.elements['mine-list'].children.length, 0);
+    assert.equal(broken.elements['my-routes'].children.length, 0);
+  }
+
   // ---- Everything the app shows is in English (its name, Suffer Sathi, aside): the page's text, placeholders and
   // labels, every message its script writes, and the native side's dialogs, toasts and notifications.
   const HINGLISH = new RegExp('\\b(' + ['karein', 'karo', 'kare', 'karke', 'karne', 'karna', 'kar', 'kiya', 'kiye', 'nahi',

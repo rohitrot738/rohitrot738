@@ -20,7 +20,14 @@ button{background:#2563eb;color:#fff}button.alt{background:#475569}
 /* Log entries: a halt is marked amber, a station passed without stopping green. */
 .stop{border-left:4px solid #f59e0b}.pass{border-left:4px solid #22c55e}
 /* The speed record: a graph of the journey's speed as wide as the card, and a few lines under it. */
-#speed-card summary{cursor:pointer}#speed-graph svg{display:block;width:100%;height:auto;margin-top:10px}
+#speed-card summary,#mine-card summary,#hand-card summary{cursor:pointer}
+#mine-list,#hand-list,#my-routes{list-style:none;padding-left:0;margin:6px 0}
+#mine-list li,#hand-list li,#my-routes li{display:flex;align-items:center;gap:6px;padding:2px 0}
+#hand-list{counter-reset:stop}#hand-list li{counter-increment:stop}
+#hand-list li::before{content:counter(stop) ".";min-width:1.6em;color:#94a3b8}
+#mine-list span,#hand-list span,#my-routes span{flex:1;min-width:0;overflow-wrap:anywhere}
+#mine-list button,#hand-list button,#my-routes button{margin:0;padding:6px 10px;flex:none}
+#hand-list button:disabled{opacity:.35}#speed-graph svg{display:block;width:100%;height:auto;margin-top:10px}
 #speed-notes div{margin-top:6px}
 main{padding-bottom:120px}
 .speedo{position:fixed;right:14px;bottom:14px;z-index:5;width:92px;height:92px;border-radius:50%;box-sizing:border-box;
@@ -144,6 +151,36 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <button id="find-route" class="alt">Find route</button>
   <div id="route-status" class="small">Choose where the journey starts and ends. The clock and tracking open once the route is ready.</div>
 </div>
+<details class="card" id="mine-card">
+  <summary><b>Add a station yourself</b></summary>
+  <div class="small">For a station that search does not find. It is kept on this phone, and search, routes and the log use it like any other station.</div>
+  <label for="mine-name">Station name</label><br>
+  <input id="mine-name" autocomplete="off" placeholder="For example Rampur Halt">
+  <label for="mine-code">Station code (may be left empty)</label><br>
+  <input id="mine-code" autocomplete="off" autocapitalize="characters" placeholder="For example RMPH">
+  <label for="mine-place">Location</label><br>
+  <input id="mine-place" autocomplete="off" placeholder="25.5489, 84.6626 or a Google Maps link">
+  <button id="mine-here" class="alt" type="button">Use my location</button><br>
+  <button id="mine-save" type="button">Save station</button><button id="mine-cancel" class="alt" type="button" hidden>Cancel</button>
+  <div id="mine-status" class="small"></div>
+  <div id="mine-title" hidden><b>Your stations</b></div>
+  <ul id="mine-list"></ul>
+</details>
+<details class="card" id="hand-card">
+  <summary><b>Make a route by hand</b></summary>
+  <div class="small">For a route that Find route cannot make. Add its stations: each goes in its place along the route, and ↑ ↓ change the order. A station that is not in the list can be added above.</div>
+  <label for="hand-station">Station</label><br>
+  <input id="hand-station" autocomplete="off" placeholder="Type a name or code, then pick it from the list">
+  <div class="suggest" id="hand-station-options"></div>
+  <button id="hand-add" class="alt" type="button">Add to the route</button>
+  <ol id="hand-list"></ol>
+  <label for="hand-name">Route name, to keep it in My routes (may be left empty)</label><br>
+  <input id="hand-name" autocomplete="off" placeholder="For example Home to office">
+  <button id="hand-use" type="button">Use this route</button>
+  <div id="hand-status" class="small"></div>
+  <div id="my-routes-title" hidden><b>My routes</b></div>
+  <ul id="my-routes"></ul>
+</details>
 </section>
 <section id="main-screen" hidden>
 <div class="card clock" id="clock-card"><div id="clock-time"><span id="clock-hm">--:--</span><span id="clock-sec">--</span><span id="clock-foot"></span></div><div id="clock-date"></div><div id="clock-next"><span class="what">Next: press Start</span><span class="far"></span></div><div id="clock-log" role="button"></div><div id="clock-buttons"><button id="clock-full" type="button" aria-label="Full-screen clock"></button><button id="clock-edit" type="button" aria-label="Change the clock sizes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="8.6" stroke-width="3.4" stroke-dasharray="3.377 3.377"/><circle cx="12" cy="12" r="5.6" stroke-width="3"/></svg></button></div><div id="clock-color-row"><button id="clock-color" type="button" aria-label="Choose the colour of the time"><span id="clock-color-now"></span> ▾</button><div id="clock-color-menu" hidden></div></div>
@@ -213,6 +250,11 @@ let route = null, routeIndex = null, edgeGraph = null, unlinked = [];
 let heading = null, headingFrom = null, lastActive = null;
 let skipIds = new Set(); // route stations the user unticked: never logged
 let viaCount = 0; // via boxes shown so far (up to 3)
+// Stations the user added, with their location, and routes made by hand; both kept on the phone. The stations join
+// the lists the app ships and downloads (listed) in stations, so search, routes and the log take them like any other.
+const MY_STATIONS_KEY = 'safar-my-stations', MY_ROUTES_KEY = 'safar-my-routes', MY_SOURCE = 'Added by you';
+const PLACE_ACCURACY = 100; // m; a position less accurate than this is offered with a warning
+let myStations = readMine(), myRoutes = readMyRoutes(), listed = [], handStops = [], editingMine = null;
 let openStop = null;  // the stop in progress: {start, moved, near, d, still}
 let leaving = false;  // moved off from a standstill at 2.7 km/h and not yet at 5 km/h
 let closed = [];      // visits that only reached a wide ring and left the zone, waiting to be compared
@@ -266,7 +308,7 @@ function parseStations(rows, source = 'DataMeet + project fallback') {
 
 // A catalog station's id is its station code. An OpenStreetMap station has an internal id, which is not shown, and
 // a code of its own when OSM has one.
-function stationCode(s) { return s.code || (s.id && !s.id.startsWith('OSM:') ? s.id : ''); }
+function stationCode(s) { return s.code || (s.id && !/^(OSM|MY):/.test(s.id) ? s.id : ''); }
 function stationLabel(s) { const code = stationCode(s); return code ? `${s.name} (${code})` : s.name; }
 
 // Both lists together. An OSM station keeps its code only when the catalog has no station of that code, nor one
@@ -327,7 +369,8 @@ function stationSuggestions(inputId, listId, changed) {
       const option = document.createElement('button'), renamed = RENAMED[s.id];
       option.type = 'button';
       option.className = 'alt';
-      option.textContent = stationLabel(s) + (renamed ? ` — now ${renamed[1]} (${renamed[0]})` : '');
+      option.textContent = stationLabel(s) + (renamed ? ` — now ${renamed[1]} (${renamed[0]})` : '') +
+        (s.source === MY_SOURCE ? ' — added by you' : '');
       option.onclick = () => {
         input.value = stationLabel(s);
         if (input.dataset) input.dataset.stationId = s.id;
@@ -567,11 +610,7 @@ async function selectRoute() {
   }
   // Each box shows the station that was found, by name and code, also when only its code was typed, and the
   // list of suggestions under it is put away.
-  for (const [id, station] of boxes) {
-    $(id).value = stationLabel(station);
-    if ($(id).dataset) $(id).dataset.stationId = station.id;
-    $(id + '-options').replaceChildren();
-  }
+  for (const [id, station] of boxes) setBox(id, station);
   $('find-route').disabled = true;
   $('start').disabled = true;
   $('route-status').textContent = 'Finding the route...';
@@ -594,26 +633,21 @@ async function selectRoute() {
       if (!leg) throw new Error('No route between these stations');
       ids.push(...leg.slice(1));
     }
-    route = fillRoute(graph, ids, byId).map(id => byId.get(id));
-    routeIndex = null;
-    state = {};
-    skipIds = new Set();
-    let metres = 0;
-    route.forEach((s, i) => { if (i) metres += dist(route[i - 1].lat, route[i - 1].lon, s.lat, s.lon); });
-    renderRouteList();
-    $('route-details').hidden = false;
-    $('route-details').open = true;
+    const found = fillRoute(graph, ids, byId).map(id => byId.get(id));
     const viaNames = stops.slice(1, -1).map(stop => stop.name).join(', ');
-    routeNote(`Route ready${viaNames ? ` (via ${viaNames})` : ''}: ${route.length} stations, about ${Math.round(metres / 1000)} km (shortest path, estimated). In the list above, untick any station you do not want logged.`);
-    $('route-status').textContent = '';
-    showNext('Next station: press Start and wait for the location.', 'Next: press Start and wait for the location.');
-    showScreen('main');
+    useRoute(found, `Route ready${viaNames ? ` (via ${viaNames})` : ''}: ${found.length} stations, about ${routeKm(found)} km (shortest path, estimated). In the list above, untick any station you do not want logged.`);
   } catch (e) {
     console.warn('Could not make the route', e);
-    const reason = e.message === 'No route between these stations'
-      ? 'no path found between these stations. Try another station nearby.'
+    const noPath = e.message === 'No route between these stations';
+    const reason = noPath
+      ? 'no path found between these stations. Try another station nearby, or make the route by hand below.'
       : `${e.message}.`;
     $('route-status').textContent = `Could not make the route: ${reason}${route ? ' The route chosen before is still in use.' : ''}`;
+    // The route by hand opens, with the stations chosen above in it when it is empty.
+    if (noPath) {
+      $('hand-card').open = true;
+      if (!handStops.length) { handStops = stops.slice(); renderHand(); }
+    }
   } finally {
     $('find-route').disabled = false;
     $('start').disabled = false;
@@ -717,6 +751,291 @@ function forgetRoute() {
   saveRoute();
 }
 
+// A route becomes the one in use: found by Find route, made by hand, or taken from My routes.
+function useRoute(list, note) {
+  route = list;
+  routeIndex = null;
+  state = {};
+  skipIds = new Set();
+  renderRouteList();
+  $('route-details').hidden = false;
+  $('route-details').open = true;
+  routeNote(note);
+  $('route-status').textContent = '';
+  showNext('Next station: press Start and wait for the location.', 'Next: press Start and wait for the location.');
+  showScreen('main');
+}
+function routeKm(list) {
+  let metres = 0;
+  list.forEach((s, i) => { if (i) metres += dist(list[i - 1].lat, list[i - 1].lon, s.lat, s.lon); });
+  return Math.round(metres / 1000);
+}
+function setBox(id, s) {
+  $(id).value = stationLabel(s);
+  if ($(id).dataset) $(id).dataset.stationId = s.id;
+  $(id + '-options').replaceChildren();
+}
+// A route of the user's own: the boxes above show its ends, with no via station.
+function useOwnRoute(list, note) {
+  resetVia();
+  setBox('origin', list[0]);
+  setBox('destination', list[list.length - 1]);
+  useRoute(list, note);
+}
+
+// ---- Stations the user adds, with their location, and routes made by hand.
+function useStations(list) { listed = list; stations = [...list, ...myStations]; }
+function readSaved(key) {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) { console.warn('Not read: ' + key, e); return []; }
+}
+function goodPlace(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+}
+function readMine() {
+  return readSaved(MY_STATIONS_KEY)
+    .filter(s => s && typeof s.id === 'string' && s.id.startsWith('MY:') && typeof s.name === 'string' && s.name.trim() && goodPlace(s.lat, s.lon))
+    .map(s => ({id: s.id, name: s.name, lat: s.lat, lon: s.lon, source: MY_SOURCE, ...(typeof s.code === 'string' && s.code ? {code: s.code} : {})}));
+}
+function readMyRoutes() {
+  return readSaved(MY_ROUTES_KEY)
+    .filter(r => r && typeof r.name === 'string' && r.name.trim() && Array.isArray(r.ids) && r.ids.length >= 2 && r.ids.every(id => typeof id === 'string'))
+    .map(r => ({name: r.name, ids: r.ids}));
+}
+
+// A place typed or pasted: two numbers, latitude first ("25.5489, 84.6626"), degrees ("25°32'56"N 84°37'45"E"), or
+// a map link with them in it. Google Maps puts a place's pin in its link as !3d<lat>!4d<lon>, apart from the middle
+// of the map (@lat,lon), and the pin is the place.
+function readPlace(text) {
+  try { text = decodeURIComponent(text); } catch (e) { /* not a link: read as it is */ }
+  let lat, lon;
+  const pin = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(text);
+  const degrees = /(\d{1,3}(?:\.\d+)?)\s*°\s*(?:(\d{1,2}(?:\.\d+)?)\s*['′’]\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:["″”]|'')\s*)?([NSEW])[\s,;+]*(\d{1,3}(?:\.\d+)?)\s*°\s*(?:(\d{1,2}(?:\.\d+)?)\s*['′’]\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:["″”]|'')\s*)?([NSEW])/i.exec(text);
+  // The latitude with its decimals, so that two plain numbers in a text ("platform 2, 3 km") are not taken for one.
+  const pair = /(?<![\d.])(-?\d{1,2}\.\d+)\s*[,;\s]\s*\+?(-?\d{1,3}(?:\.\d+)?)(?![\d.])/.exec(text);
+  if (pin) [lat, lon] = [Number(pin[1]), Number(pin[2])];
+  else if (degrees) {
+    const value = (d, m, sec, side) => (Number(d) + (Number(m) || 0) / 60 + (Number(sec) || 0) / 3600) * (/[SW]/i.test(side) ? -1 : 1);
+    const first = value(degrees[1], degrees[2], degrees[3], degrees[4]), second = value(degrees[5], degrees[6], degrees[7], degrees[8]);
+    [lat, lon] = /[NS]/i.test(degrees[4]) ? [first, second] : [second, first];
+  } else if (pair) [lat, lon] = [Number(pair[1]), Number(pair[2])];
+  return goodPlace(lat, lon) ? {lat, lon} : null;
+}
+
+function smallButton(text, onclick, label) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'alt';
+  b.textContent = text;
+  b.onclick = onclick;
+  if (label) b.ariaLabel = label;
+  return b;
+}
+
+function renderMine() {
+  $('mine-list').replaceChildren();
+  $('mine-title').hidden = !myStations.length;
+  for (const s of myStations) {
+    const li = document.createElement('li'), text = document.createElement('span');
+    text.textContent = `${stationLabel(s)} · ${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;
+    li.append(text, smallButton('Edit', () => editMine(s)), smallButton('Delete', () => deleteMine(s)));
+    $('mine-list').append(li);
+  }
+}
+
+// The user's stations as they are now, kept on the phone and put in use: search and Find route take them (the
+// network is built again, so one on a line is taken in), and the route in use and the one by hand follow an edit.
+function replaceMine(list) {
+  try {
+    localStorage.setItem(MY_STATIONS_KEY, JSON.stringify(list.map(({id, name, code, lat, lon}) => (code ? {id, name, code, lat, lon} : {id, name, lat, lon}))));
+  } catch (e) {
+    console.warn('Stations not saved', e);
+    $('mine-status').textContent = 'Not saved: the phone has no room for it.';
+    return false;
+  }
+  myStations = list;
+  const byId = new Map(list.map(s => [s.id, s])), now = s => byId.get(s.id) || s;
+  if (route) route = route.map(now);
+  handStops = handStops.filter(s => !s.id.startsWith('MY:') || byId.has(s.id)).map(now);
+  useStations(listed);
+  edgeGraph = null;
+  renderMine();
+  renderHand();
+  return true;
+}
+
+function newMineId() {
+  for (let n = Date.now(); ; n++) {
+    const id = 'MY:' + n.toString(36);
+    if (!myStations.some(s => s.id === id)) return id;
+  }
+}
+
+function saveMyStation() {
+  const say = text => { $('mine-status').textContent = text; };
+  const editing = myStations.find(s => s.id === editingMine);
+  if (editing && tracking) { say('Press Stop before changing a station.'); return; }
+  const name = $('mine-name').value.trim().replace(/\s+/g, ' '), code = $('mine-code').value.trim().toUpperCase();
+  const text = $('mine-place').value, place = readPlace(text);
+  if (!name) { say('Type the station name.'); return; }
+  if (code && !/^[A-Z0-9]{1,6}$/.test(code)) { say('A station code has only letters and digits, at most 6 (like MDH); or leave it empty.'); return; }
+  // A code names one station, also one a station was renamed to (findStation takes a typed code as that station).
+  const taken = code && stations.find(s => s !== editing && (stationCode(s).toUpperCase() === code || RENAMED[s.id]?.[0] === code));
+  if (taken) { say(`The code ${code} is already used by ${stationLabel(taken)}. Use another code, or leave it empty.`); return; }
+  if (!place) {
+    say(/https?:\/\/|goo\.gl/i.test(text)
+      ? 'This link has no location in it. In Google Maps, touch and hold the place, copy the two numbers shown (like 25.5489, 84.6626) and paste them here.'
+      : 'Location not understood. Paste it as two numbers, latitude first (like 25.5489, 84.6626), or a map link with the place in it, or tap Use my location.');
+    return;
+  }
+  const station = {id: editing ? editing.id : newMineId(), name, lat: place.lat, lon: place.lon, source: MY_SOURCE, ...(code ? {code} : {})};
+  // The nearest other station, so that a place typed wrong (the numbers swapped, say) shows at once.
+  let near = null;
+  for (const s of stations) {
+    const d = dist(station.lat, station.lon, s.lat, s.lon);
+    if (s.id !== station.id && (!near || d < near.d)) near = {s, d};
+  }
+  if (!replaceMine(editing ? myStations.map(s => (s === editing ? station : s)) : [...myStations, station])) return;
+  stopEditing();
+  say(`Saved: ${stationLabel(station)} at ${station.lat.toFixed(5)}, ${station.lon.toFixed(5)}` +
+    `${near ? `, ${(near.d / 1000).toFixed(1)} km from ${stationLabel(near.s)}` : ''}. Search finds it like any other station.`);
+}
+
+function editMine(s) {
+  editingMine = s.id;
+  $('mine-name').value = s.name;
+  $('mine-code').value = s.code || '';
+  $('mine-place').value = `${s.lat.toFixed(6)}, ${s.lon.toFixed(6)}`;
+  $('mine-save').textContent = 'Save changes';
+  $('mine-cancel').hidden = false;
+  $('mine-status').textContent = `Editing ${stationLabel(s)}: change the boxes, then tap Save changes.`;
+}
+function stopEditing() {
+  editingMine = null;
+  for (const id of ['mine-name', 'mine-code', 'mine-place']) $(id).value = '';
+  $('mine-save').textContent = 'Save station';
+  $('mine-cancel').hidden = true;
+  $('mine-status').textContent = '';
+}
+
+function deleteMine(s) {
+  const say = text => { $('mine-status').textContent = text; };
+  if (tracking) { say('Press Stop before deleting a station.'); return; }
+  // The route in use would not come back after the app is opened again.
+  if (route && route.some(other => other.id === s.id)) { say(`${stationLabel(s)} is on the route in use. Remove that route first, or choose another one.`); return; }
+  const used = myRoutes.filter(r => r.ids.includes(s.id)).length;
+  if (!confirm(`Delete ${stationLabel(s)}?${used ? ` It is on ${used} of your routes.` : ''}`)) return;
+  if (editingMine === s.id) stopEditing();
+  if (replaceMine(myStations.filter(other => other !== s))) say(`${stationLabel(s)} deleted.`);
+}
+
+// The phone's position into the Location box, to be checked before Save.
+function useMyPlace() {
+  const say = text => { $('mine-status').textContent = text; };
+  const geo = navigator.geolocation;
+  if (!geo) { say('This phone gives no location here. Paste the location instead.'); return; }
+  say('Finding your location...');
+  geo.getCurrentPosition(p => {
+    const {latitude: lat, longitude: lon, accuracy} = p.coords, within = Math.round(accuracy);
+    $('mine-place').value = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    say(accuracy > PLACE_ACCURACY
+      ? `Your location (±${within} m) is in the Location box, but it may be off by that much. Wait under the open sky and tap Use my location again, or paste the location.`
+      : `Your location (±${within} m) is in the Location box. Type the name, then tap Save station.`);
+  }, () => say('Your location was not found. Turn on the GPS and allow location for the app, or paste the location.'),
+  {enableHighAccuracy: true, timeout: 30000, maximumAge: 0});
+}
+
+// The route by hand: its stations in order, each with ↑ ↓ ✕.
+function renderHand() {
+  $('hand-list').replaceChildren();
+  handStops.forEach((s, i) => {
+    const li = document.createElement('li'), text = document.createElement('span');
+    text.textContent = stationLabel(s);
+    const up = smallButton('↑', () => moveHand(i, i - 1), 'Move up'), down = smallButton('↓', () => moveHand(i, i + 1), 'Move down');
+    up.disabled = i === 0;
+    down.disabled = i === handStops.length - 1;
+    li.append(text, up, down, smallButton('✕', () => { handStops.splice(i, 1); renderHand(); }, 'Remove'));
+    $('hand-list').append(li);
+  });
+}
+function moveHand(i, j) {
+  [handStops[i], handStops[j]] = [handStops[j], handStops[i]];
+  renderHand();
+}
+
+function addHandStop() {
+  const say = text => { $('hand-status').textContent = text; };
+  const s = findStation($('hand-station'));
+  if (!s) { say('Type a station and tap it in the list below.'); return; }
+  if (handStops.some(other => other.id === s.id)) { say(`${stationLabel(s)} is already on this route.`); return; }
+  const best = nearestSegment(s.lat, s.lon, handStops);
+  handStops.splice(best ? placeAt(best, handStops.length) : handStops.length, 0, s);
+  $('hand-station').value = '';
+  renderHand();
+  say(`${stationLabel(s)} added in its place along the route. ↑ ↓ change the order.`);
+}
+
+const NO_CHANGE = 'Press Stop before changing the route; a visit in progress would not be saved.';
+
+// Use this route: the route in use, and kept in My routes under its name (or its ends); a route of that name before
+// is replaced.
+function useHandRoute() {
+  const say = text => { $('hand-status').textContent = text; };
+  if (tracking) { say(NO_CHANGE); return; }
+  if (handStops.length < 2) { say('Add at least two stations, in the order the train goes.'); return; }
+  const list = handStops.slice();
+  const name = $('hand-name').value.trim().replace(/\s+/g, ' ') || `${list[0].name} to ${list[list.length - 1].name}`;
+  const entry = {name, ids: list.map(s => s.id)}, same = myRoutes.findIndex(r => r.name.toLowerCase() === name.toLowerCase());
+  const kept = keepMyRoutes(same < 0 ? [...myRoutes, entry] : myRoutes.map((r, i) => (i === same ? entry : r)));
+  useOwnRoute(list, `Route ready (made by hand): ${list.length} stations, about ${routeKm(list)} km. ` +
+    (kept ? `Kept in My routes as "${name}". ` : 'It could not be kept in My routes: the phone has no room for it. ') +
+    'In the list above, untick any station you do not want logged.');
+}
+
+function keepMyRoutes(list) {
+  try { localStorage.setItem(MY_ROUTES_KEY, JSON.stringify(list)); }
+  catch (e) { console.warn('Routes not saved', e); return false; }
+  myRoutes = list;
+  renderMyRoutes();
+  return true;
+}
+
+function renderMyRoutes() {
+  $('my-routes').replaceChildren();
+  $('my-routes-title').hidden = !myRoutes.length;
+  for (const r of myRoutes) {
+    const li = document.createElement('li'), text = document.createElement('span');
+    text.textContent = `${r.name} · ${r.ids.length} stations`;
+    li.append(text, smallButton('Use', () => useMyRoute(r)), smallButton('Edit', () => editMyRoute(r)), smallButton('Delete', () => deleteMyRoute(r)));
+    $('my-routes').append(li);
+  }
+}
+function myRouteStops(r) {
+  const byId = new Map(stations.map(s => [s.id, s]));
+  return r.ids.map(id => byId.get(id));
+}
+function useMyRoute(r) {
+  const say = text => { $('hand-status').textContent = text; };
+  if (tracking) { say(NO_CHANGE); return; }
+  const list = myRouteStops(r);
+  if (!list.every(Boolean)) { say(`"${r.name}" cannot be used now: a station on it is not in the station list. Tap Edit to fix it.`); return; }
+  useOwnRoute(list, `Route ready (My routes: "${r.name}"): ${list.length} stations, about ${routeKm(list)} km. In the list above, untick any station you do not want logged.`);
+}
+function editMyRoute(r) {
+  const list = myRouteStops(r);
+  handStops = list.filter(Boolean);
+  $('hand-name').value = r.name;
+  renderHand();
+  $('hand-status').textContent = list.every(Boolean)
+    ? `Editing "${r.name}": change it, then tap Use this route.`
+    : `Editing "${r.name}": stations not in the station list were left out.`;
+}
+function deleteMyRoute(r) {
+  if (confirm(`Delete the route "${r.name}"?`)) keepMyRoutes(myRoutes.filter(other => other !== r));
+}
+
 function setAllRouteStations(logged) {
   if (!route) return;
   skipIds = new Set(logged ? [] : route.map(s => s.id));
@@ -741,9 +1060,7 @@ function addRouteStation() {
       say(`${stationLabel(s)} is ${best ? Math.round(best.gap / 1000) + ' km' : 'too far'} from this route; not added.`);
       return;
     }
-    // Before the first station or after the last one when it lies beyond that end, otherwise between the two.
-    const at = best.fraction === 0 && best.i === 0 ? 0 : best.fraction === 1 && best.i === route.length - 2 ? route.length : best.i + 1;
-    route.splice(at, 0, s);
+    route.splice(placeAt(best, route.length), 0, s);
     routeIndex = null;
     say(`${stationLabel(s)} added.`);
   }
@@ -751,11 +1068,17 @@ function addRouteStation() {
   renderRouteList();
 }
 
+// Where a station goes on a route, from the hop nearest to it: before the first station or after the last one when
+// it lies beyond that end, otherwise between the two.
+function placeAt(best, length) {
+  return best.fraction === 0 && best.i === 0 ? 0 : best.fraction === 1 && best.i === length - 2 ? length : best.i + 1;
+}
+
 // The route segment nearest to a point: its index, how far along it, and how far off it (metres).
-function nearestSegment(lat, lon) {
+function nearestSegment(lat, lon, list = route) {
   let best = null;
-  for (let i = 0; i < route.length - 1; i++) {
-    const a = route[i], b = route[i + 1], scale = Math.cos(lat * Math.PI / 180);
+  for (let i = 0; i < list.length - 1; i++) {
+    const a = list[i], b = list[i + 1], scale = Math.cos(lat * Math.PI / 180);
     const ax = (a.lon - lon) * scale, ay = a.lat - lat;
     const dx = (b.lon - a.lon) * scale, dy = b.lat - a.lat;
     const length = dx * dx + dy * dy;
@@ -850,7 +1173,7 @@ async function loadStations() {
     const rows = await r.json(), osmRows = await osmResponse.json();
     const catalog = parseStations(rows, 'DataMeet + project fallback');
     const osmCatalog = parseStations(osmRows, 'OpenStreetMap');
-    stations = combineStations(catalog, osmCatalog);
+    useStations(combineStations(catalog, osmCatalog));
     stationListsLoaded = true;
     edgeGraph = null;   // links were filtered by the stations known when the graph was built
     restoreRoute();
@@ -1669,6 +1992,14 @@ stationSuggestions('destination', 'destination-options');
 for (let i = 1; i <= 3; i++) stationSuggestions('via-' + i, `via-${i}-options`);
 stationSuggestions('add-station', 'add-station-options');
 $('add-station-btn').onclick = addRouteStation;
+stationSuggestions('hand-station', 'hand-station-options');
+$('hand-add').onclick = addHandStop;
+$('hand-use').onclick = useHandRoute;
+$('mine-save').onclick = saveMyStation;
+$('mine-cancel').onclick = stopEditing;
+$('mine-here').onclick = useMyPlace;
+renderMine();
+renderMyRoutes();
 $('route-save').onclick = confirmRouteSaved;
 $('route-clear').onclick = clearRoute;
 $('route-all').onclick = () => setAllRouteStations(true);
@@ -1736,7 +2067,7 @@ try {
     const data = JSON.parse(cached);
     const catalog = parseStations(data.catalog, 'DataMeet + project fallback');
     const osmCatalog = parseStations(data.osm, 'OpenStreetMap');
-    stations = combineStations(catalog, osmCatalog);
+    useStations(combineStations(catalog, osmCatalog));
     // Not marked as loaded: this is the list an earlier version saved. The list this version ships is still read
     // below, or an update would never bring its new stations.
     dataStatus(`Saved station list ready: DataMeet/project ${catalog.length} + OSM ${osmCatalog.length} stations`, false);
@@ -1745,7 +2076,7 @@ try {
     if (legacy) {
       const rows = JSON.parse(legacy);
       const catalog = parseStations(rows, 'DataMeet + project fallback');
-      stations = catalog;
+      useStations(catalog);
       dataStatus(`Saved station list ready: DataMeet/project ${catalog.length}; OSM update pending`, false);
     }
   }
