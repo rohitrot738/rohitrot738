@@ -665,6 +665,20 @@ async function main() {
   check(!stopped.tracking && stopped.watcher == null, 'Stop ends the native watcher');
   check(!/isForeground=true/.test(quiet(() => shell(`dumpsys activity services ${PACKAGE}`))), 'Stop takes the tracking notification away');
 
+  // ---- Speed monitoring: the journey's speed (screen off and page gone too) was recorded in 10-second windows, and
+  // the "Speed" part shows its top and draws it.
+  const speedSeen = await page.run(`const card = document.getElementById('speed-card'); card.open = true; card.scrollIntoView({block: 'start'});
+    const record = JSON.parse(localStorage.getItem('safar-speed') || '[]');
+    return {windows: record.length, top: Math.max(0, ...record.map(s => s[1])), summary: document.getElementById('speed-summary').textContent,
+      lines: (document.getElementById('speed-graph').innerHTML.match(/<polyline /g) || []).length,
+      notes: Array.from(document.getElementById('speed-notes').children).map(line => line.textContent)};`);
+  log('speed record:', JSON.stringify(speedSeen));
+  await sleep(800);
+  shot('speed-record');
+  check(speedSeen.windows >= 10 && speedSeen.top >= 5, "the journey's speed is recorded", `${speedSeen.windows} windows, top ${speedSeen.top} km/h`);
+  check(speedSeen.summary.startsWith(`Speed: top ${speedSeen.top} km/h`) && speedSeen.lines >= 1 && /^Top speed: /.test(speedSeen.notes[0] || ''),
+    'the Speed part shows the top speed and draws the journey', JSON.stringify(speedSeen));
+
   // ---- CSV download: the journey log ends up in the phone's Download folder. (Android's WebView has no downloads,
   // so the page's own download link did nothing in the app.)
   quiet(() => shell('rm -f /sdcard/Download/train-log-*.csv'));
@@ -679,7 +693,7 @@ async function main() {
   const csvNote = await page.run(`return document.getElementById('csv-status').textContent;`);
   check(csvFiles.length === 1, "CSV download saves the log in the phone's Download folder", csvFiles.join(', ') || 'nothing there');
   const csvHead = csvFiles.length ? quiet(() => shell(`head -n 2 /sdcard/Download/${csvFiles[0]}`)) : '';
-  check(csvHead.startsWith('station,station_id,source,type,arrival,departure'), 'the saved CSV holds the journey log', csvHead.split('\n')[1] || csvHead);
+  check(csvHead.startsWith('station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'), 'the saved CSV holds the journey log, with its speeds', csvHead.split('\n')[1] || csvHead);
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);
   shot('csv-saved');
   page.close();
@@ -697,9 +711,11 @@ async function main() {
   await page.run(`window.confirm = () => true; document.getElementById('clear').click();`);
   await sleep(800);
   const cleared = await page.run(`return {screens: [document.getElementById('route-screen').hidden, document.getElementById('main-screen').hidden], origin: document.getElementById('origin').value,
-    entries: document.getElementById('log').children.length, saved: localStorage.getItem('safar-route')};`);
+    entries: document.getElementById('log').children.length, saved: localStorage.getItem('safar-route'), speed: localStorage.getItem('safar-speed'),
+    summary: document.getElementById('speed-summary').textContent};`);
   check(cleared.screens[0] === false && cleared.screens[1] === true && cleared.origin === '' && cleared.entries === 0 && cleared.saved === null,
     'Clear log goes back to the route screen, with empty boxes', JSON.stringify(cleared));
+  check(cleared.speed === null && cleared.summary === 'Speed: no record yet', 'Clear log clears the speed record too', JSON.stringify([cleared.speed, cleared.summary]));
   shot('route-screen-after-clear');
 
   await untilUntied('a second start of the app', 20000);

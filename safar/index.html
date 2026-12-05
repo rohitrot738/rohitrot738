@@ -19,6 +19,9 @@ button{background:#2563eb;color:#fff}button.alt{background:#475569}
 .suggest button{display:block;width:100%;text-align:left;background:#334155;margin:2px 0;padding:8px 10px}
 /* Log entries: a halt is marked amber, a station passed without stopping green. */
 .stop{border-left:4px solid #f59e0b}.pass{border-left:4px solid #22c55e}
+/* The speed record: a graph of the journey's speed as wide as the card, and a few lines under it. */
+#speed-card summary{cursor:pointer}#speed-graph svg{display:block;width:100%;height:auto;margin-top:10px}
+#speed-notes div{margin-top:6px}
 main{padding-bottom:120px}
 .speedo{position:fixed;right:14px;bottom:14px;z-index:5;width:92px;height:92px;border-radius:50%;box-sizing:border-box;
 border:4px solid #2563eb;background:rgba(15,23,42,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -176,6 +179,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 <button id="csv" class="alt">CSV download</button>
 <button id="clear" class="alt">Clear log</button>
 <div class="card small" id="csv-status" hidden></div>
+<details class="card" id="speed-card"><summary id="speed-summary">Speed: no record yet</summary><div id="speed-graph"></div><div class="small" id="speed-notes"></div></details>
 <h3>Journey log</h3>
 <div class="card stop" id="live-stop" hidden></div>
 <div id="log"></div>
@@ -212,6 +216,15 @@ let recent = [];      // decided visits {key, enter, exit, ring}, for comparing 
 let loggedStops = []; // start times of the stops already written to the log
 let log = JSON.parse(localStorage.getItem(KEY) || '[]');
 let clockLogOpen = false; // the full-screen clock's log line, opened to its last entries
+// Speed monitoring: every fix's speed, as the mean of each 10-second window in km/h ([window start, km/h]), kept
+// with the log and cleared with it; at most SPEED_KEEP windows (about two days), the oldest going first.
+const SPEED_KEY = 'safar-speed', SPEED_WINDOW = 10000, SPEED_KEEP = 20000;
+let speedLog = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(SPEED_KEY) || '[]');
+  if (Array.isArray(saved)) speedLog = saved.filter(s => Array.isArray(s) && s.length === 2 && s.every(Number.isFinite));
+} catch (e) { console.warn('Could not read the speed record', e); }
+let speedWindow = null, speedDirty = false; // the window being filled ({start, sum, n}); a window begun since saving
 const $ = id => document.getElementById(id);
 // Station-list status stays off screen unless something went wrong.
 function dataStatus(text, problem = false) { const el = $('data-status'); el.textContent = text; el.hidden = !problem; }
@@ -876,6 +889,49 @@ function showNearest(p) {
 }
 
 function addLog(e) { log.push(e); localStorage.setItem(KEY, JSON.stringify(log)); render(); }
+
+// A fix's speed (m/s, or null when not known) into the speed record.
+function recordSpeed(t, speed) {
+  if (speed == null || !Number.isFinite(t)) return;
+  const start = Math.floor(t / SPEED_WINDOW) * SPEED_WINDOW, newest = speedLog[speedLog.length - 1];
+  if (newest && start < newest[0]) return;                       // older than the record: a fix out of order
+  if (speedWindow?.start === start) {
+    speedWindow.sum += speed * 3.6;
+    speedWindow.n++;
+  } else {
+    speedWindow = {start, sum: speed * 3.6, n: 1};
+    if (newest?.[0] !== start) {
+      speedLog.push([start, 0]);
+      if (speedLog.length > SPEED_KEEP) speedLog.splice(0, speedLog.length - SPEED_KEEP);
+      speedDirty = true;
+    }
+  }
+  speedLog[speedLog.length - 1][1] = Math.round(speedWindow.sum / speedWindow.n);
+}
+// Once a window has begun since the record was saved: saved and shown again (not in the middle of a replay).
+function speedTick() {
+  if (!speedDirty || replaying) return;
+  speedDirty = false;
+  try { localStorage.setItem(SPEED_KEY, JSON.stringify(speedLog)); } catch (e) { console.warn('Speed record not saved', e); }
+  showSpeedRecord();
+}
+// The highest speed recorded from `from` (inclusive) to `to` (exclusive), or null with none.
+function topSpeed(from, to) {
+  let low = 0, high = speedLog.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (speedLog[mid][0] < from) low = mid + 1; else high = mid;
+  }
+  let top = null;
+  for (let i = low; i < speedLog.length && speedLog[i][0] < to; i++) if (top == null || speedLog[i][1] > top) top = speedLog[i][1];
+  return top;
+}
+const entryStart = e => e.type === 'halt' ? e.arr : e.t, entryEnd = e => e.type === 'halt' ? e.dep : e.t;
+// The highest speed on the way to an entry, from the end of the one before it; only once the train ran (5 km/h).
+function topOnTheWay(e, prev) {
+  const top = topSpeed(prev ? entryEnd(prev) : -Infinity, entryStart(e));
+  return top != null && top >= 5 ? top : null;
+}
 function stationKey(s) { return s.id || s.name + s.lat; }
 
 // A stop away from a station (signal, crossing, outer), written once; only after the train has moved, so sitting
@@ -900,7 +956,8 @@ function logVisit(key, s, v) {
     for (const stop of halts) loggedStops.push(stop.start);
     addLog({...station, type: 'halt', arr: Math.min(...halts.map(stop => stop.start)), dep: Math.max(...halts.map(stop => stop.end))});
   } else {
-    addLog({...station, type: 'pass', t: v.bestT});
+    // A station passed keeps the speed it was passed at.
+    addLog({...station, type: 'pass', t: v.bestT, ...(Number.isFinite(v.bestV) ? {kmh: Math.round(v.bestV * 3.6)} : {})});
   }
   recent.push({key, enter: v.enter, exit: v.exit ?? null, ring: ring(v.bestD)});
 }
@@ -1042,6 +1099,7 @@ function processPosition(p) {
   }
   if (!Number.isFinite(speed)) speed = null;
   last = {lat, lon, t};
+  recordSpeed(t, speed);
 
   // Stopping: below 5 km/h; a stop of 15 seconds or more is a halt. Moving off: at 2.7 km/h once the train has stood
   // still (below 2.7 km/h) during the stop. A train that only crawled below 5 km/h, never standing, moves off at
@@ -1072,9 +1130,9 @@ function processPosition(p) {
     const k = stationKey(s);
     let v = state[k];
     if (d <= ZONE) {
-      if (!v) v = state[k] = {enter: t, bestD: d, bestT: t, stops: [], stopD: null, done: false};
+      if (!v) v = state[k] = {enter: t, bestD: d, bestT: t, bestV: speed, stops: [], stopD: null, done: false};
       if (v.done) continue;
-      if (d < v.bestD) { v.bestD = d; v.bestT = t; }
+      if (d < v.bestD) { v.bestD = d; v.bestT = t; v.bestV = speed; }   // bestV: the speed at the closest moment
       if (stopped) v.stopD = v.stopD == null ? d : Math.min(v.stopD, d);
       // Came within NEAR and is leaving it: written now, without waiting for the edge of the zone.
       if (v.bestD <= NEAR && d > NEAR && v.stopD == null) {
@@ -1100,6 +1158,7 @@ function processPosition(p) {
   if (index != null) showRoutePosition(p, index);
   else showAheadStation(lat, lon);
   saveActive();
+  speedTick();
 }
 
 // The app's native side, by plugin name, or null in a browser. The page is not built with Capacitor's own script, so
@@ -1183,7 +1242,10 @@ async function drainFixes() {
     replaying = false;
     draining = false;
     drainAgain = false;
-    if (mySession === session) saveActive();
+    if (mySession === session) {
+      saveActive();
+      speedTick();
+    }
   }
 }
 
@@ -1353,6 +1415,8 @@ function start({resumeFrom = 0, previousWatcher = null} = {}) {
 function stop() {
   tracking = false;
   saveActive();
+  if (speedLog.length) speedDirty = true;   // the last window as it ended
+  speedTick();
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   if (nativeFallbackTimer != null) {
     clearTimeout(nativeFallbackTimer);
@@ -1394,22 +1458,25 @@ function englishName(name) {
   return !old ? name : old[1] ? `On the way (${old[2]} km from ${old[1]})` : 'On the way';
 }
 
-// A log entry as the log shows it: the station, and when the train passed it or stood there.
-function entryText(e) {
+// A log entry as the log shows it: the station, when the train passed it (and how fast) or stood there, how close
+// it came, and the highest speed on the way to it from the entry before (prev).
+function entryText(e, prev) {
   let details = e.type === 'halt'
     ? `Stopped: ${fmt(e.arr)} to ${fmt(e.dep)} (${Math.round((e.dep - e.arr)/60000*10)/10} min)`
-    : `Passed: ${fmt(e.t)}`;
+    : `Passed: ${fmt(e.t)}${Number.isFinite(e.kmh) ? ` at ${e.kmh} km/h` : ''}`;
   // How close the train came to the station's listed position.
   if (Number.isFinite(e.near)) details += ` · within ${e.near} m`;
+  const top = topOnTheWay(e, prev);
+  if (top != null) details += ` · up to ${top} km/h on the way`;
   return {title: stationLabel({...e, name: englishName(e.name)}), details};
 }
 
 function render() {
   $('log').replaceChildren();
   if (!log.length) $('log').textContent = 'No station logged yet.';
-  for (const e of log.slice().reverse()) {
-    const card = document.createElement('div'), title = document.createElement('b'), details = document.createElement('div');
-    const text = entryText(e);
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i], card = document.createElement('div'), title = document.createElement('b'), details = document.createElement('div');
+    const text = entryText(e, log[i - 1]);
     card.className = 'card ' + (e.type === 'halt' ? 'stop' : 'pass');
     title.textContent = text.title;
     details.textContent = text.details;
@@ -1417,6 +1484,94 @@ function render() {
     $('log').append(card);
   }
   showClockLog();
+  showSpeedRecord();
+}
+
+// The "Speed" part above the journey log: the top speed and the average while running in one line; opened, a graph
+// of the journey's speed with its stations, when and between which stations the top speed was, and how long the
+// train ran and stood.
+function showSpeedRecord() {
+  const notes = $('speed-notes');
+  notes.replaceChildren();
+  if (!speedLog.length) {
+    $('speed-summary').textContent = 'Speed: no record yet';
+    $('speed-graph').innerHTML = '';
+    return;
+  }
+  const chart = speedChart(speedLog, log), running = speedLog.filter(s => s[1] >= 5);
+  const average = running.length ? Math.round(running.reduce((sum, s) => sum + s[1], 0) / running.length) : null;
+  $('speed-summary').textContent = `Speed: top ${chart.top.kmh} km/h` + (average != null ? ` · average ${average} km/h` : '');
+  $('speed-graph').innerHTML = speedSvg(chart);
+  const label = e => stationLabel({...e, name: englishName(e.name)});
+  const before = log.filter(e => entryEnd(e) <= chart.top.t).at(-1), after = log.find(e => entryStart(e) > chart.top.t);
+  const place = before && after ? `, between ${label(before)} and ${label(after)}` : before ? `, after ${label(before)}` : after ? `, before ${label(after)}` : '';
+  const duration = seconds => {
+    const minutes = Math.round(seconds / 60);
+    return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+  };
+  const times = `running ${duration(running.length * SPEED_WINDOW / 1000)}, standing ${duration((speedLog.length - running.length) * SPEED_WINDOW / 1000)}`;
+  for (const text of [
+    `Top speed: ${chart.top.kmh} km/h at ${fmt(chart.top.t)}${place}.`,
+    average != null ? `Average while running: ${average} km/h · ${times}.` : `R${times.slice(1)}.`,
+    `Each point is the GPS speed averaged over 10 seconds, from ${fmt(chart.from)} to ${fmt(chart.to)}.`]) {
+    const line = document.createElement('div');
+    line.textContent = text;
+    notes.append(line);
+  }
+}
+
+// The speed graph laid out, `wide` x `tall`: time across the plotting area, the speed up to a round number above the
+// top (steps of 20 km/h below 160, else 40, at least half a step above it). In each of at most 240 columns the highest speed in it, so short peaks
+// stay; more than a minute without a sample breaks the line. Each entry is a mark at the foot (stop: a halt), and
+// the top speed is marked where it was.
+function speedChart(record, entries, wide = 600, tall = 160) {
+  const area = {left: 34, right: wide - 10, top: 12, bottom: tall - 22};
+  const from = record[0][0], to = record[record.length - 1][0], span = Math.max(1, to - from);
+  let most = record[0];
+  for (const s of record) if (s[1] > most[1]) most = s;
+  // A round number above the top, with at least half a step to spare so the top's own label stays inside.
+  const step = most[1] < 160 ? 20 : 40, yMax = (Math.floor((most[1] + step / 2) / step) + 1) * step;
+  const x = t => area.left + (t - from) / span * (area.right - area.left);
+  const y = kmh => area.bottom - kmh / yMax * (area.bottom - area.top);
+  const segments = [];
+  let segment = null, previous = null, column = null;
+  for (const [t, kmh] of record) {
+    if (previous == null || t - previous > 60000) { segment = []; segments.push(segment); column = null; }
+    const c = Math.round((t - from) / span * 239);
+    if (c === column) segment[segment.length - 1].kmh = Math.max(segment[segment.length - 1].kmh, kmh);
+    else { segment.push({c, kmh}); column = c; }
+    previous = t;
+  }
+  return {
+    wide, tall, area, yMax, from, to,
+    grid: Array.from({length: yMax / step + 1}, (_, i) => ({kmh: i * step, y: y(i * step)})),
+    segments: segments.map(points => points.map(p => [area.left + p.c / 239 * (area.right - area.left), y(p.kmh)])),
+    top: {kmh: most[1], t: most[0], x: x(most[0]), y: y(most[1])},
+    ticks: entries.filter(e => entryStart(e) >= from && entryStart(e) <= to)
+      .map(e => ({x: x(entryStart(e)), type: e.type === 'halt' ? 'stop' : 'pass'}))
+  };
+}
+function speedSvg(c) {
+  const n = v => Math.round(v * 10) / 10, {left, right, top, bottom} = c.area;
+  const hm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c.wide} ${c.tall}" role="img" aria-label="Speed over the journey" font-family="system-ui,sans-serif" font-size="11">`];
+  for (const g of c.grid) {
+    parts.push(`<line x1="${left}" x2="${right}" y1="${n(g.y)}" y2="${n(g.y)}" stroke="#334155" stroke-width="1"/>`,
+      `<text x="${left - 6}" y="${n(g.y + 4)}" text-anchor="end" fill="#94a3b8">${g.kmh}</text>`);
+  }
+  for (const tick of c.ticks) {
+    parts.push(`<line x1="${n(tick.x)}" x2="${n(tick.x)}" y1="${bottom}" y2="${bottom - 8}" stroke="${tick.type === 'stop' ? '#f59e0b' : '#22c55e'}" stroke-width="2"/>`);
+  }
+  for (const points of c.segments) {
+    parts.push(points.length > 1
+      ? `<polyline points="${points.map(p => `${n(p[0])},${n(p[1])}`).join(' ')}" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linejoin="round"/>`
+      : `<circle cx="${n(points[0][0])}" cy="${n(points[0][1])}" r="1.5" fill="#60a5fa"/>`);
+  }
+  parts.push(`<circle cx="${n(c.top.x)}" cy="${n(c.top.y)}" r="3.5" fill="#f59e0b"/>`,
+    `<text x="${n(Math.min(right - 12, Math.max(left + 12, c.top.x)))}" y="${n(c.top.y - 7)}" text-anchor="middle" fill="#fbbf24" font-weight="700">${c.top.kmh}</text>`,
+    `<text x="${left}" y="${bottom + 16}" fill="#94a3b8">${hm(c.from)}</text>`,
+    `<text x="${right}" y="${bottom + 16}" text-anchor="end" fill="#94a3b8">${hm(c.to)}</text>`, '</svg>');
+  return parts.join('');
 }
 
 // The journey log in the full-screen clock. Closed, it is one line: the stop in progress, or else the latest entry
@@ -1431,8 +1586,8 @@ function showClockLog() {
     setLine(head, '▾ Journey log');
     const rows = [];
     if (liveStop) rows.push(['stop', `Stopped now: ${liveStop.where}`, `since ${fmt(liveStop.start)} (${stoodFor()} min)`]);
-    for (const e of log.slice(-5).reverse()) {
-      const text = entryText(e);
+    for (let i = log.length - 1; i >= Math.max(0, log.length - 5); i--) {
+      const e = log[i], text = entryText(e, log[i - 1]);
       rows.push([e.type === 'halt' ? 'stop' : 'pass', text.title, text.details]);
     }
     if (!rows.length) rows.push(['', '', 'No station logged yet.']);
@@ -1507,6 +1662,7 @@ $('add-via').onclick = () => {
 $('clear').onclick = () => {
   if (tracking) { csvStatus('Press Stop before clearing the log.'); return; }
   if (!confirm('Delete the log and choose a new route?')) return;
+  speedLog = []; speedWindow = null; speedDirty = false; localStorage.removeItem(SPEED_KEY);   // the speed record goes with it
   log = []; localStorage.removeItem(KEY); render();
   csvStatus('');
   forgetRoute();
@@ -1523,9 +1679,11 @@ $('clear').onclick = () => {
 // native side saves it in the phone's Download folder (or, on Android 9 and older, offers the share menu).
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
-  return ['station,station_id,source,type,arrival,departure'].concat(log.map(e => e.type === 'halt'
-    ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', new Date(e.arr).toISOString(), new Date(e.dep).toISOString()].join(',')
-    : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', new Date(e.t).toISOString(), ''].join(','))).join('\n');
+  // speed_kmh: the speed a station was passed at; top_kmh: the highest speed on the way to the entry.
+  return ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'].concat(log.map((e, i) => (e.type === 'halt'
+    ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', new Date(e.arr).toISOString(), new Date(e.dep).toISOString(), '']
+    : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', new Date(e.t).toISOString(), '', Number.isFinite(e.kmh) ? e.kmh : ''])
+    .concat(topOnTheWay(e, log[i - 1]) ?? '').join(','))).join('\n');
 }
 function csvName(now = new Date()) {
   const two = n => String(n).padStart(2, '0');
