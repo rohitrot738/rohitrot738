@@ -730,7 +730,10 @@ async function main() {
     herePlace = await page.run(`return document.getElementById('mine-place').value;`);
   }
   const hereSaid = await page.run(`return document.getElementById('mine-status').textContent;`);
-  check(/^25\.58\d*, 84\.9\d*$/.test(herePlace), "Use my location puts the phone's position in the Location box", `${herePlace} | ${hereSaid}`);
+  // The emulator gives the place back a little off its own numbers (25.579998 for 25.58).
+  const [hereLat, hereLon] = herePlace.split(',').map(Number);
+  check(Math.abs(hereLat - 25.58) < 0.0005 && Math.abs(hereLon - 84.9) < 0.0005, "Use my location puts the phone's position in the Location box",
+    `${herePlace} | ${hereSaid}`);
   await page.run(`
     document.getElementById('mine-name').value = 'E2E Halt';
     document.getElementById('mine-code').value = 'eeh';
