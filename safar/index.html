@@ -192,6 +192,11 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 // never dropped. A visit that only reached a wider ring waits until the train has left the zone, and is dropped
 // when a station seen at the same time was reached at a smaller ring.
 const ZONE = 1000, RINGS = [100, 250, 500, 750, 1000], NEAR = 250;
+// A slow train's station: under SLOW_SPEED (20 km/h), a stop up to SLOW_REACH (500 m) before or after a station is a
+// halt at it. Before the station the train is coming in; after it, the train must have stayed that slow since it was
+// closest to the station (v.fastest), so a train that passed fast and stopped at a signal beyond is a stop on the way.
+const SLOW_SPEED = 20 / 3.6, SLOW_REACH = 500;
+const slowSince = v => Number.isFinite(v.fastest) && v.fastest < SLOW_SPEED;
 const ACCURACY_LIMIT = 500; // m; a fix less accurate than this is not used
 const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
@@ -948,8 +953,11 @@ function logWayStop(stop, name, d) {
 // but farther out are stops on the way.
 function logVisit(key, s, v) {
   const reach = Math.max(NEAR, ring(v.bestD));
-  const halts = v.stops.filter(stop => stop.d <= reach && !loggedStops.includes(stop.start));
-  for (const stop of v.stops) if (stop.d > reach) logWayStop(stop, s.name, stop.d);
+  // Its halts: the stops within its reach, and those it has as a slow train's station (owner). A stop that another
+  // station has that way is left to that one.
+  const here = stop => stop.d <= reach || stop.owner === key;
+  const halts = v.stops.filter(stop => here(stop) && !loggedStops.includes(stop.start));
+  for (const stop of v.stops) if (!here(stop) && !stop.owner) logWayStop(stop, s.name, stop.d);
   const station = {name: s.name, id: s.id, source: s.source, near: Math.round(v.bestD)};
   if (s.code) station.code = s.code;
   if (halts.length) {
@@ -982,8 +990,10 @@ function decideClosed(force = false) {
   closed = closed.filter(v => {
     if (!force && open.some(o => o.enter < v.exit)) return true;
     const beaten = recent.some(r => r.key !== v.key && r.enter < v.exit && (r.exit ?? Infinity) > v.enter && r.ring < ring(v.bestD));
-    if (beaten) for (const stop of v.stops) logWayStop(stop, v.s.name, stop.d);
-    else logVisit(v.key, v.s, v);
+    if (beaten) {
+      // Its stops are stops on the way, but for one another station has as a slow train's station.
+      for (const stop of v.stops) if (!stop.owner || stop.owner === v.key) logWayStop(stop, v.s.name, stop.d);
+    } else logVisit(v.key, v.s, v);
     return false;
   });
   const oldest = (last ? last.t : 0) - 30 * 60000;
@@ -997,10 +1007,16 @@ function endStop(t) {
   if (!openStop) return;
   if (t - openStop.start >= MIN_HALT * 1000) {
     const stop = {start: openStop.start, end: t, moved: openStop.moved};
+    // As a slow train's station, the stop belongs to the nearest station it was within SLOW_REACH of (owner).
+    let owner = null;
+    for (const [key, v] of Object.entries(state)) {
+      if (v.done || v.stopD == null || v.stopD > SLOW_REACH || !slowSince(v)) continue;
+      if (owner == null || v.stopD < state[owner].stopD) owner = key;
+    }
     let seen = false;
     for (const v of Object.values(state)) {
       if (v.done || v.stopD == null) continue;
-      v.stops.push({...stop, d: v.stopD});
+      v.stops.push({...stop, d: v.stopD, owner});
       seen = true;
     }
     if (!seen) logWayStop(stop, openStop.near, openStop.d);
@@ -1130,12 +1146,15 @@ function processPosition(p) {
     const k = stationKey(s);
     let v = state[k];
     if (d <= ZONE) {
-      if (!v) v = state[k] = {enter: t, bestD: d, bestT: t, bestV: speed, stops: [], stopD: null, done: false};
+      if (!v) v = state[k] = {enter: t, bestD: d, bestT: t, bestV: speed, fastest: speed, stops: [], stopD: null, done: false};
       if (v.done) continue;
-      if (d < v.bestD) { v.bestD = d; v.bestT = t; v.bestV = speed; }   // bestV: the speed at the closest moment
+      // bestV: the speed at the closest moment; fastest: the highest speed since it.
+      if (d < v.bestD) { v.bestD = d; v.bestT = t; v.bestV = speed; v.fastest = speed; }
+      else if (speed != null && !(v.fastest >= speed)) v.fastest = speed;
       if (stopped) v.stopD = v.stopD == null ? d : Math.min(v.stopD, d);
-      // Came within NEAR and is leaving it: written now, without waiting for the edge of the zone.
-      if (v.bestD <= NEAR && d > NEAR && v.stopD == null) {
+      // Came within NEAR and is leaving it: written now, without waiting for the edge of the zone. A slow train is
+      // waited for until it is SLOW_REACH away, in case it stops there.
+      if (v.bestD <= NEAR && d > NEAR && v.stopD == null && (d > SLOW_REACH || !slowSince(v))) {
         logVisit(k, s, v);
         v.done = true;
         v.stops = [];
@@ -1151,7 +1170,8 @@ function processPosition(p) {
   else $('now').textContent = 'Nearest station: no data';
   liveStop = null;
   if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
-    if (nearest.d <= NEAR) liveStop = {where: stationLabel(nearest.s), start: openStop.start};
+    const near = state[stationKey(nearest.s)];
+    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && slowSince(near))) liveStop = {where: stationLabel(nearest.s), start: openStop.start};
     else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start};
   }
   showLiveStop(t);
