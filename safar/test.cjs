@@ -699,6 +699,39 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     [28.003, 120000, 4], [28.005, 130000, 0.3], [28.005, 150000, 0], [28.005, 170000, 0], [28.0055, 180000, 2], [28.0075, 190000, 4],
     [28.01, 200000, 8], [28.014, 210000, 10]]);
   assert.deepEqual(entriesOf(aheadOwns), [['pass', 'Alpha', 110000, null], ['halt', 'Bravo', 130000, 180000]]);
+  // Halted at the station, then standing there while the GPS wanders: the position 400 m off, and speeds over
+  // 20 km/h in between (as at Rafiganj, where a train that stood from 18:16 to 18:34 got a halt to 18:22 and two
+  // stops on the way 0.40 km off). Once the train has halted at a station, a stop within 500 m of it is its halt for
+  // the rest of the visit, whatever the speed in between; the visit waits until the train is 500 m away.
+  // It came in braking, nearest the station point at 22 km/h, so only its halt there makes the station span 500 m.
+  const stoodOn = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.99, 100000, 12], [27.995, 110000, 8], [27.9996, 120000, 6],
+    [27.9996, 130000, 0], [27.9996, 400000, 0], [27.9996, 410000, 6], [28.0036, 420000, 0], [28.0036, 440000, 0], [28.0036, 600000, 0],
+    [27.9996, 610000, 5], [28.0036, 620000, 0], [28.0036, 640000, 0], [28.0036, 1000000, 0]]);
+  assert.match(stoodOn.elements['live-stop'].textContent, /^Stopped now: Test Station \(TST\) — since /);
+  glide(stoodOn, [[28.0036, 1010000, 5], [28.0044, 1020000, 8]]);
+  assert.equal(stoodOn.store.get('trainlog'), undefined);
+  glide(stoodOn, [[28.006, 1030000, 10]]);
+  assert.deepEqual(entriesOf(stoodOn), [['halt', 'Test Station', 130000, 1010000]]);
+  // Its halt as a slow train's station (355 m on) counts the same: a reading of 25 km/h, then a stop 420 m on, is the
+  // same halt.
+  const slowThenStood = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.995, 100000, 4], [27.999, 110000, 4], [28, 120000, 4],
+    [28.002, 130000, 4], [28.0032, 140000, 0.3], [28.0032, 160000, 0], [28.0032, 200000, 0], [28.0034, 205000, 7], [28.0038, 210000, 0.3],
+    [28.0038, 230000, 0], [28.0038, 300000, 0], [28.004, 310000, 2], [28.0044, 320000, 4], [28.006, 330000, 8]]);
+  assert.deepEqual(entriesOf(slowThenStood), [['halt', 'Test Station', 140000, 310000]]);
+  // Halted at the station, then stopped 600 m on: past 500 m, a stop on the way as before.
+  const haltedFar = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.99, 100000, 12], [27.9996, 110000, 3], [27.9996, 120000, 0],
+    [27.9996, 200000, 0], [28.002, 210000, 8], [28.0054, 220000, 0.3], [28.0054, 240000, 0], [28.0054, 300000, 0], [28.006, 310000, 2],
+    [28.008, 320000, 5]]);
+  assert.deepEqual(entriesOf(haltedFar).sort(), [['halt', 'On the way (0.60 km from Test Station)', 220000, 310000], ['halt', 'Test Station', 120000, 210000]]);
+
+  // "Up to N km/h on the way" runs from the entry before in time, not the one written before it: the station passed
+  // at 60 km/h is written after the stop 355 m on, though the stop came later. The log, the clock's log and the CSV.
+  const upTo = text => (/up to (\d+) km\/h on the way/.exec(text) || [])[1] ?? null;
+  assert.deepEqual(fastPast.elements.log.children.map(card => upTo(card.children[1].textContent)), ['60', '29']);
+  fastPast.elements['clock-full'].onclick();
+  fastPast.elements['clock-log'].onclick();
+  assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['60', '29']);
+  assert.deepEqual(fastPast.context.logCsv().split('\n').slice(1).map(row => row.split(',').pop()), ['29', '60']);
 
   // Son Nagar Flyover Cabin (FOCS) is found by name and code, and a route down the Garhwa Road line passes it.
   assert.equal(firstOption('FOCS'), 'SON NAGAR FLYOVER CABIN (FOCS)');

@@ -234,6 +234,13 @@ const ZONE = 1000, RINGS = [100, 250, 500, 750, 1000], NEAR = 250;
 // closest to the station (v.fastest), so a train that passed fast and stopped at a signal beyond is a stop on the way.
 const SLOW_SPEED = 20 / 3.6, SLOW_REACH = 500;
 const slowSince = v => Number.isFinite(v.fastest) && v.fastest < SLOW_SPEED;
+// A station's reach: the ring its visit came within, and at least NEAR, so a long platform still counts.
+const reachOf = v => Math.max(NEAR, ring(v.bestD));
+// The station spans SLOW_REACH either side for a slow train, and once the train has halted at it (a stop within its
+// reach, or one it has as a slow train's station): from then on, for the rest of the visit, whatever the speed in
+// between, since a train standing at a station can show the GPS position hundreds of metres off and speeds well over
+// 20 km/h (as at Rafiganj).
+const spans = (v, key) => slowSince(v) || v.stops.some(stop => stop.d <= reachOf(v) || stop.owner === key);
 const ACCURACY_LIMIT = 500; // m; a fix less accurate than this is not used
 const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
@@ -1255,6 +1262,22 @@ function topSpeed(from, to) {
   return top;
 }
 const entryStart = e => e.type === 'halt' ? e.arr : e.t, entryEnd = e => e.type === 'halt' ? e.dep : e.t;
+// For each entry, the one before it in time: the one that ended last by the time it began. The log keeps the order
+// the entries were written in, and a station is written after the stops on the way it saw while in range.
+function entriesBefore() {
+  const byEnd = log.slice().sort((a, b) => entryEnd(a) - entryEnd(b)), before = new Map();
+  for (const e of log) {
+    let low = 0, high = byEnd.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (entryEnd(byEnd[mid]) <= entryStart(e)) low = mid + 1; else high = mid;
+    }
+    let j = low - 1;
+    if (byEnd[j] === e) j--;
+    before.set(e, byEnd[j] || null);
+  }
+  return before;
+}
 // The highest speed on the way to an entry, from the end of the one before it; only once the train ran (5 km/h).
 function topOnTheWay(e, prev) {
   const top = topSpeed(prev ? entryEnd(prev) : -Infinity, entryStart(e));
@@ -1275,7 +1298,7 @@ function logWayStop(stop, name, d) {
 // "Near" is the ring the visit reached, and at least NEAR so a long platform still counts. Stops inside the zone
 // but farther out are stops on the way.
 function logVisit(key, s, v) {
-  const reach = Math.max(NEAR, ring(v.bestD));
+  const reach = reachOf(v);
   // Its halts: the stops within its reach, and those it has as a slow train's station (owner). A stop that another
   // station has that way is left to that one.
   const here = stop => stop.d <= reach || stop.owner === key;
@@ -1330,10 +1353,11 @@ function endStop(t) {
   if (!openStop) return;
   if (t - openStop.start >= MIN_HALT * 1000) {
     const stop = {start: openStop.start, end: t, moved: openStop.moved};
-    // As a slow train's station, the stop belongs to the nearest station it was within SLOW_REACH of (owner).
+    // The stop belongs to the nearest station within SLOW_REACH that spans it (owner): as a slow train's station, or
+    // one the train has halted at.
     let owner = null;
     for (const [key, v] of Object.entries(state)) {
-      if (v.done || v.stopD == null || v.stopD > SLOW_REACH || !slowSince(v)) continue;
+      if (v.done || v.stopD == null || v.stopD > SLOW_REACH || !spans(v, key)) continue;
       if (owner == null || v.stopD < state[owner].stopD) owner = key;
     }
     let seen = false;
@@ -1475,9 +1499,9 @@ function processPosition(p) {
       if (d < v.bestD) { v.bestD = d; v.bestT = t; v.bestV = speed; v.fastest = speed; }
       else if (speed != null && !(v.fastest >= speed)) v.fastest = speed;
       if (stopped) v.stopD = v.stopD == null ? d : Math.min(v.stopD, d);
-      // Came within NEAR and is leaving it: written now, without waiting for the edge of the zone. A slow train is
-      // waited for until it is SLOW_REACH away, in case it stops there.
-      if (v.bestD <= NEAR && d > NEAR && v.stopD == null && (d > SLOW_REACH || !slowSince(v))) {
+      // Came within NEAR and is leaving it: written now, without waiting for the edge of the zone. A slow train, or
+      // one that has halted at the station, is waited for until it is SLOW_REACH away, in case it stops there.
+      if (v.bestD <= NEAR && d > NEAR && v.stopD == null && (d > SLOW_REACH || !spans(v, k))) {
         logVisit(k, s, v);
         v.done = true;
         v.stops = [];
@@ -1494,7 +1518,7 @@ function processPosition(p) {
   liveStop = null;
   if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
     const near = state[stationKey(nearest.s)];
-    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && slowSince(near))) liveStop = {where: stationLabel(nearest.s), start: openStop.start};
+    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start};
     else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start};
   }
   showLiveStop(t);
@@ -1817,9 +1841,10 @@ function entryText(e, prev) {
 function render() {
   $('log').replaceChildren();
   if (!log.length) $('log').textContent = 'No station logged yet.';
+  const before = entriesBefore();
   for (let i = log.length - 1; i >= 0; i--) {
     const e = log[i], card = document.createElement('div'), title = document.createElement('b'), details = document.createElement('div');
-    const text = entryText(e, log[i - 1]);
+    const text = entryText(e, before.get(e));
     card.className = 'card ' + (e.type === 'halt' ? 'stop' : 'pass');
     title.textContent = text.title;
     details.textContent = text.details;
@@ -1929,8 +1954,9 @@ function showClockLog() {
     setLine(head, '▾ Journey log');
     const rows = [];
     if (liveStop) rows.push(['stop', `Stopped now: ${liveStop.where}`, `since ${fmt(liveStop.start)} (${stoodFor()} min)`]);
+    const before = entriesBefore();
     for (let i = log.length - 1; i >= Math.max(0, log.length - 5); i--) {
-      const e = log[i], text = entryText(e, log[i - 1]);
+      const e = log[i], text = entryText(e, before.get(e));
       rows.push([e.type === 'halt' ? 'stop' : 'pass', text.title, text.details]);
     }
     if (!rows.length) rows.push(['', '', 'No station logged yet.']);
@@ -2031,10 +2057,11 @@ $('clear').onclick = () => {
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
   // speed_kmh: the speed a station was passed at; top_kmh: the highest speed on the way to the entry.
-  return ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'].concat(log.map((e, i) => (e.type === 'halt'
+  const before = entriesBefore();
+  return ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'].concat(log.map(e => (e.type === 'halt'
     ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', new Date(e.arr).toISOString(), new Date(e.dep).toISOString(), '']
     : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', new Date(e.t).toISOString(), '', Number.isFinite(e.kmh) ? e.kmh : ''])
-    .concat(topOnTheWay(e, log[i - 1]) ?? '').join(','))).join('\n');
+    .concat(topOnTheWay(e, before.get(e)) ?? '').join(','))).join('\n');
 }
 function csvName(now = new Date()) {
   const two = n => String(n).padStart(2, '0');
