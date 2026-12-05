@@ -634,6 +634,64 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   outer.watches[0].success(fix(28.07, 310000, 10));
   assert.equal(JSON.parse(outer.store.get('trainlog')).length, 1);
 
+  // ---- A slow train's station reaches 500 m either side. Under 20 km/h, a stop up to 500 m before or after a
+  // station is a halt at that station: before it the train is coming in (and slowing); after it, only if it stayed
+  // under 20 km/h from its closest point to the stop. Passed at 60 km/h and stopped 355 m on, it is a stop on the way
+  // as before. (Speeds in m/s: 4 is 14.4 km/h, 16.7 is 60 km/h; 0.001 degree of latitude is 111 m.)
+  const glide = (app, steps) => { for (const [lat, t, speed] of steps) app.watches[0].success(fix(lat, t, speed)); };
+  const entriesOf = app => JSON.parse(app.store.get('trainlog') || '[]').map(e => [e.type, e.name, e.arr ?? e.t, e.dep ?? null]);
+  const slowTrip = async (stations, steps) => {
+    const app = setup(stationFetcher(stations));
+    app.elements.start.onclick();
+    app.watches[0].success(fix(...steps[0]));
+    await flush();
+    glide(app, steps.slice(1));
+    return app;
+  };
+  // Passed slowly within a few metres, then stopped 355 m beyond it for 70 s: the station's halt.
+  const slowPast = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.995, 100000, 4], [27.999, 110000, 4], [28, 120000, 4],
+    [28.002, 130000, 4], [28.0032, 140000, 0.3], [28.0032, 160000, 0], [28.0032, 200000, 0]]);
+  assert.match(slowPast.elements['live-stop'].textContent, /^Stopped now: Test Station \(TST\) — since /);
+  glide(slowPast, [[28.0035, 210000, 2], [28.004, 215000, 4]]);
+  assert.equal(slowPast.store.get('trainlog'), undefined);       // still slow within 500 m: it may yet stop
+  glide(slowPast, [[28.005, 220000, 5]]);                         // 556 m on: written
+  assert.deepEqual(entriesOf(slowPast), [['halt', 'Test Station', 140000, 210000]]);
+  // Passed at 60 km/h, then stopped 355 m on: a stop on the way, and the station passed, as before.
+  const fastPast = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.99, 100000, 16.7], [27.995, 103000, 16.7], [28, 106000, 16.7],
+    [28.002, 110000, 8], [28.0032, 120000, 0.3], [28.0032, 160000, 0]]);
+  assert.match(fastPast.elements['live-stop'].textContent, /^Stopped now: On the way \(0\.36 km from Test Station\)/);
+  glide(fastPast, [[28.0035, 190000, 2], [28.005, 200000, 5]]);
+  assert.deepEqual(entriesOf(fastPast).sort(), [['halt', 'On the way (0.36 km from Test Station)', 120000, 190000], ['pass', 'Test Station', 106000, null]].sort());
+  // Stopped 400 m before the station (coming in), then crept past it: the stop is the station's halt, no pass.
+  const comingIn = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.99, 100000, 10], [27.9955, 110000, 5], [27.9964, 120000, 0.3],
+    [27.9964, 140000, 0], [27.9964, 180000, 0], [27.997, 190000, 2], [27.999, 200000, 3], [28, 210000, 3], [28.002, 220000, 4],
+    [28.0035, 230000, 4], [28.005, 240000, 5]]);
+  assert.deepEqual(entriesOf(comingIn), [['halt', 'Test Station', 120000, 190000]]);
+  // Slow, but stopped 600 m on: farther than 500 m, so a stop on the way as before.
+  const slowFar = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.995, 100000, 4], [28, 110000, 4], [28.003, 120000, 4],
+    [28.0054, 130000, 0.3], [28.0054, 150000, 0], [28.0054, 190000, 0], [28.006, 200000, 2], [28.008, 210000, 5]]);
+  assert.deepEqual(entriesOf(slowFar).sort(), [['halt', 'On the way (0.60 km from Test Station)', 130000, 200000], ['pass', 'Test Station', 110000, null]].sort());
+  // Passed slowly, then up to 43 km/h, then stopped 445 m on: no longer slow, so a stop on the way.
+  const spedUp = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.995, 100000, 4], [28, 110000, 4], [28.002, 120000, 12],
+    [28.004, 130000, 0.3], [28.004, 150000, 0], [28.004, 170000, 0], [28.0045, 180000, 2], [28.006, 190000, 5]]);
+  assert.deepEqual(entriesOf(spedUp).sort(), [['halt', 'On the way (0.44 km from Test Station)', 130000, 180000], ['pass', 'Test Station', 110000, null]].sort());
+  // Two stations 778 m apart: the stop (355 m past Alpha, 422 m before Bravo) is the halt of the nearer, Alpha, and
+  // Bravo is passed.
+  const closePair = await slowTrip([['AAA', 'Alpha', 28, 77], ['BBB', 'Bravo', 28.007, 77]], [[27.995, 100000, 4], [27.999, 110000, 4],
+    [28, 120000, 4], [28.002, 130000, 4], [28.0032, 140000, 0.3], [28.0032, 160000, 0], [28.0032, 200000, 0], [28.0035, 210000, 2],
+    [28.005, 220000, 4], [28.007, 230000, 4], [28.009, 240000, 5], [28.012, 250000, 8], [28.02, 260000, 10]]);
+  assert.deepEqual(entriesOf(closePair), [['halt', 'Alpha', 140000, 210000], ['pass', 'Bravo', 230000, null]]);
+  // Out of the 250 m ring still slow (300 m), then stopped 400 m on: the visit waited, so the stop is its halt.
+  const thenStopped = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.995, 100000, 4], [28, 110000, 4], [28.0027, 120000, 4],
+    [28.0036, 130000, 0.3], [28.0036, 150000, 0], [28.0036, 170000, 0], [28.004, 180000, 2], [28.006, 190000, 5]]);
+  assert.deepEqual(entriesOf(thenStopped), [['halt', 'Test Station', 130000, 180000]]);
+  // The stop belongs to the station ahead (278 m before Bravo, 556 m past Alpha), and Alpha, behind, is written
+  // first: Alpha is passed and leaves the stop to Bravo, whose halt it is.
+  const aheadOwns = await slowTrip([['AAA', 'Alpha', 28, 77], ['BBB', 'Bravo', 28.0075, 77]], [[27.995, 100000, 4], [28, 110000, 4],
+    [28.003, 120000, 4], [28.005, 130000, 0.3], [28.005, 150000, 0], [28.005, 170000, 0], [28.0055, 180000, 2], [28.0075, 190000, 4],
+    [28.01, 200000, 8], [28.014, 210000, 10]]);
+  assert.deepEqual(entriesOf(aheadOwns), [['pass', 'Alpha', 110000, null], ['halt', 'Bravo', 130000, 180000]]);
+
   // Son Nagar Flyover Cabin (FOCS) is found by name and code, and a route down the Garhwa Road line passes it.
   assert.equal(firstOption('FOCS'), 'SON NAGAR FLYOVER CABIN (FOCS)');
   assert.equal(firstOption('son nagar fly'), 'SON NAGAR FLYOVER CABIN (FOCS)');
