@@ -21,6 +21,9 @@ button{background:#2563eb;color:#fff}button.alt{background:#475569}
 .stop{border-left:4px solid #f59e0b}.pass{border-left:4px solid #22c55e}
 /* The speed record: a graph of the journey's speed as wide as the card, and a few lines under it. */
 #speed-card summary,#mine-card summary,#hand-card summary{cursor:pointer}
+#train-type{display:inline-flex;margin:8px 8px 8px 0;border-radius:8px;overflow:hidden;vertical-align:middle}
+#train-type button{margin:0;border-radius:0;background:#334155;color:#e2e8f0}
+#train-type button.on{background:#2563eb;color:#fff}
 #mine-list,#hand-list,#my-routes{list-style:none;padding-left:0;margin:6px 0}
 #mine-list li,#hand-list li,#my-routes li{display:flex;align-items:center;gap:6px;padding:2px 0}
 #hand-list{counter-reset:stop}#hand-list li{counter-increment:stop}
@@ -205,6 +208,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
     <option value="gps">GPS (high accuracy)</option>
     <option value="network">Low accuracy / network location</option>
   </select>
+  <span id="train-type" role="group" aria-label="Train"><button id="train-mail" type="button">Mail</button><button id="train-goods" type="button">Goods</button></span>
   <button id="start">Start</button>
   <button id="stop" class="alt">Stop</button>
 </div>
@@ -246,6 +250,26 @@ const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
 const MOVE_SPEED = 0.75;    // m/s (2.7 km/h): khadi gaadi (2.7 se neeche aa chuki) itne par chal padi maani jaati hai
 const MIN_HALT = 15;      // sec, isse zyada ruke to "halt"
+// Mail or goods train, kept on the phone. A goods train counts as stopped only below 2.7 km/h, the speed it moves
+// off at (it crawls at walking pace where a mail train would be stopping); a mail train below 5 km/h.
+const TRAIN_KEY = 'safar-train';
+let trainType = readTrainType();
+function readTrainType() {
+  try { return localStorage.getItem(TRAIN_KEY) === 'goods' ? 'goods' : 'mail'; } catch (e) { return 'mail'; }
+}
+const stopSpeed = () => (trainType === 'goods' ? MOVE_SPEED : STOP_SPEED);
+function setTrainType(type) {
+  trainType = type === 'goods' ? 'goods' : 'mail';
+  try { localStorage.setItem(TRAIN_KEY, trainType); } catch (e) { console.warn('Train type not saved', e); }
+  renderTrainType();
+}
+function renderTrainType() {
+  for (const type of ['mail', 'goods']) {
+    const on = type === trainType;
+    $('train-' + type).className = on ? 'on' : '';
+    $('train-' + type).ariaPressed = String(on);
+  }
+}
 const KEY = 'trainlog';
 let stations = [], watchId = null, nativeWatcher = null, last = null, state = {};
 let loading = false, stationListsLoaded = false, retryAfter = 0, pending = [], latestPosition = null, session = 0;
@@ -1465,21 +1489,21 @@ function processPosition(p) {
   last = {lat, lon, t};
   recordSpeed(t, speed);
 
-  // Stopping: below 5 km/h; a stop of 15 seconds or more is a halt. Moving off: at 2.7 km/h once the train has stood
+  // Stopping: below 5 km/h (a goods train: below 2.7 km/h, see stopSpeed); a stop of 15 seconds or more is a halt. Moving off: at 2.7 km/h once the train has stood
   // still (below 2.7 km/h) during the stop. A train that only crawled below 5 km/h, never standing, moves off at
   // 5 km/h: at 2.7 km/h each 15 seconds of crawling would be a halt of its own. After moving off from a standstill
   // the train is not taken as stopping again until it is below 2.7 km/h, or has been above 5 km/h first.
   if (speed != null) {
     if (openStop) {
       if (speed < MOVE_SPEED) openStop.still = true;
-      if (speed >= (openStop.still ? MOVE_SPEED : STOP_SPEED)) {
+      if (speed >= (openStop.still ? MOVE_SPEED : stopSpeed())) {
         endStop(t);
-        leaving = speed < STOP_SPEED;
+        leaving = speed < stopSpeed();
       }
-    } else if (speed < (leaving ? MOVE_SPEED : STOP_SPEED)) {
+    } else if (speed < (leaving ? MOVE_SPEED : stopSpeed())) {
       openStop = {start: t, moved: heading != null, near: null, d: 0, still: speed < MOVE_SPEED};
       leaving = false;
-    } else if (speed >= STOP_SPEED) {
+    } else if (speed >= stopSpeed()) {
       leaving = false;
     }
   }
@@ -2019,6 +2043,9 @@ stationSuggestions('destination', 'destination-options');
 for (let i = 1; i <= 3; i++) stationSuggestions('via-' + i, `via-${i}-options`);
 stationSuggestions('add-station', 'add-station-options');
 $('add-station-btn').onclick = addRouteStation;
+$('train-mail').onclick = () => setTrainType('mail');
+$('train-goods').onclick = () => setTrainType('goods');
+renderTrainType();
 stationSuggestions('hand-station', 'hand-station-options');
 $('hand-add').onclick = addHandStop;
 $('hand-use').onclick = useHandRoute;

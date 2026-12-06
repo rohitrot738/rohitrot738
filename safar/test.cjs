@@ -764,6 +764,41 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.equal(towersOnly.elements['speed-summary'].textContent, 'Speed: no record yet');
   assert.equal(towersOnly.elements.speed.textContent, '—');
 
+  // ---- Mail or goods train. A goods train counts as stopped only below 2.7 km/h, the speed it moves off at; a mail
+  // train as before (below 5 km/h, moving off at 2.7 km/h once it has stood still). The choice is kept on the phone.
+  const typedTrip = async (type, steps) => {
+    const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+    app.elements['train-' + type].onclick();
+    app.elements.start.onclick();
+    app.watches[0].success(fix(...steps[0]));
+    await flush();
+    glide(app, steps.slice(1));
+    return app;
+  };
+  // Crawling at 4 km/h by the station for 90 s: a mail train's halt, a goods train passing.
+  const byStation = [[27.995, 100000, 4], [27.999, 110000, 1.1], [27.9993, 140000, 1.1], [27.9996, 170000, 1.1], [28, 200000, 4],
+    [28.004, 210000, 8], [28.012, 220000, 10]];
+  assert.deepEqual(entriesOf(await typedTrip('mail', byStation)), [['halt', 'Test Station', 110000, 200000]]);
+  const goodsCrawl = await typedTrip('goods', byStation);
+  assert.deepEqual(entriesOf(goodsCrawl), [['pass', 'Test Station', 200000, null]]);
+  // At 2 km/h for 25 s, a goods train's halt.
+  assert.deepEqual(entriesOf(await typedTrip('goods', [[27.995, 100000, 4], [27.9999, 110000, 0.5], [27.9999, 130000, 0.5],
+    [28, 135000, 4], [28.01, 145000, 10]])), [['halt', 'Test Station', 110000, 135000]]);
+  // The choice shows by Start, is kept, and comes back when the app is opened again; anything else kept is mail.
+  assert.equal(goodsCrawl.store.get('safar-train'), 'goods');
+  assert.deepEqual([goodsCrawl.elements['train-mail'].className, goodsCrawl.elements['train-goods'].className], ['', 'on']);
+  assert.deepEqual([goodsCrawl.elements['train-mail'].ariaPressed, goodsCrawl.elements['train-goods'].ariaPressed], ['false', 'true']);
+  const goodsKept = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train', 'goods']]);
+  assert.deepEqual([goodsKept.elements['train-mail'].className, goodsKept.elements['train-goods'].className], ['', 'on']);
+  const unknownType = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train', 'freight']]);
+  assert.deepEqual([unknownType.elements['train-mail'].className, unknownType.elements['train-goods'].className], ['on', '']);
+  // Changed while tracking, it holds from the next fix: a mail train's crawl is a stop, which a goods train's 4 km/h
+  // then ends.
+  const switched = await typedTrip('mail', byStation.slice(0, 3));
+  switched.elements['train-goods'].onclick();
+  glide(switched, byStation.slice(3));
+  assert.deepEqual(entriesOf(switched), [['halt', 'Test Station', 110000, 170000]]);
+
   // Son Nagar Flyover Cabin (FOCS) is found by name and code, and a route down the Garhwa Road line passes it.
   assert.equal(firstOption('FOCS'), 'SON NAGAR FLYOVER CABIN (FOCS)');
   assert.equal(firstOption('son nagar fly'), 'SON NAGAR FLYOVER CABIN (FOCS)');
