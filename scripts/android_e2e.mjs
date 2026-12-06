@@ -624,6 +624,30 @@ async function main() {
   check(order.later.length > 0 && order.later.length < order.count && order.later.every(t => t > order.cut),
     'the native side gives only the fixes after the time asked for', `${order.later.length} of ${order.count}`);
 
+  // ---- "<station> is here" while the train stands (the phone has stayed at its last place): the station named goes
+  // where the phone is, and Undo puts it back, so the rest of the run keeps the list's location.
+  let hereNamed = null;
+  for (let i = 0; i < 20 && !hereNamed; i++) {
+    hereNamed = await page.run(`return document.getElementById('here-row').hidden ? null : document.getElementById('here-button').textContent;`);
+    if (!hereNamed) await sleep(2000);
+  }
+  check(hereNamed != null, 'standing, the app offers to put the station named where the phone is', String(hereNamed));
+  if (hereNamed) {
+    await page.run(`document.getElementById('here-button').scrollIntoView({block: 'center'});`);
+    await sleep(300);
+    await tap(page, '#here-button');
+    const hereSet = await page.run(`const kept = JSON.parse(localStorage.getItem('safar-station-places') || '{}'), ids = Object.keys(kept);
+      const p = latestPosition && latestPosition.coords, place = ids.length === 1 ? kept[ids[0]] : null;
+      return {said: document.getElementById('here-status').textContent, ids,
+        off: place && p ? Math.round(dist(place.lat, place.lon, p.latitude, p.longitude)) : null};`);
+    check(/ is now here \(±\d+ m\)\.$/.test(hereSet.said) && hereSet.ids.length === 1 && hereSet.off != null && hereSet.off <= 30,
+      '"<station> is here" puts the station where the phone is', JSON.stringify(hereSet));
+    shot('station-here');
+    await tap(page, '#here-undo');
+    const hereUndone = await page.run(`return {said: document.getElementById('here-status').textContent, kept: localStorage.getItem('safar-station-places')};`);
+    check(/ is back where it was\.$/.test(hereUndone.said) && hereUndone.kept === '{}', 'Undo puts the station back', JSON.stringify(hereUndone));
+  }
+
   // ---- The page's own process (the WebView's renderer) ends during the journey with the screen off, as Android
   // may end it then. The app must go on: the screen is made again, its page takes the journey up again, the fixes
   // of the time between reach it from the native list, and the old page's location watcher does not linger.
@@ -826,6 +850,24 @@ async function main() {
   check(profileKept.said === 'Saved on this phone.' && JSON.parse(profileKept.kept || '{}').mobile === '9876543210', 'the profile is kept on the phone',
     JSON.stringify(profileKept));
   await tap(page, '#back-profile');
+  await sleep(500);
+  // Station locations: a station moved by a pasted location, listed as changed, and put back at the list's location.
+  await openFromMenu('places');
+  await page.run(`const box = document.getElementById('places-station'); box.value = 'ARA'; box.dispatchEvent(new Event('input'));
+    document.getElementById('places-station-options').children[0].click();
+    document.getElementById('places-place').value = '25.56, 84.67';`);
+  await tap(page, '#places-save');
+  const placeMoved = await page.run(`return {said: document.getElementById('places-status').textContent,
+    rows: Array.from(document.getElementById('places-list').children).map(li => li.children[0].textContent)};`);
+  check(/\(ARA\) is now at 25\.56000, 84\.67000\.$/.test(placeMoved.said) && placeMoved.rows.length === 1 &&
+    /\(ARA\) · 25\.56000, 84\.67000$/.test(placeMoved.rows[0]), 'Station locations moves a station and lists it', JSON.stringify(placeMoved));
+  shot('station-locations');
+  await tap(page, '#places-back');
+  const placeBack = await page.run(`return {said: document.getElementById('places-status').textContent,
+    rows: document.getElementById('places-list').children.length, kept: localStorage.getItem('safar-station-places')};`);
+  check(/\(ARA\) is back at the list's location\.$/.test(placeBack.said) && placeBack.rows === 0 && placeBack.kept === '{}',
+    "Back to the list's location puts the station back", JSON.stringify(placeBack));
+  await tap(page, '#back-places');
   await sleep(500);
   await openFromMenu('update');
   await tap(page, '#update-check');
