@@ -2316,7 +2316,7 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     assert.deepEqual(kept(), {TST: {lat: 28.0201, lon: 77.0003}});
     assert.equal(el('places-place').value, '');
     assert.equal(el('places-chosen').textContent,
-      "Test Station (TST) — from DataMeet. The list's location: 28.00000, 77.00000. Your location: 28.02010, 77.00030.");
+      "Test Station (TST) — from DataMeet. The list's location: 28.00000, 77.00000. Set by you: 28.02010, 77.00030.");
     assert.equal(el('places-back').hidden, false);
     assert.equal(el('places-title').hidden, false);
     assert.deepEqual(rows(), ['Test Station (TST) · 28.02010, 77.00030']);

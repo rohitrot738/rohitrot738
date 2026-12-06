@@ -1140,7 +1140,7 @@ const coordsOf = p => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
 function placeText(s) {
   if (s.source === MY_SOURCE) return `${stationLabel(s)} — added by you: ${coordsOf(s)}.`;
   return `${stationLabel(s)} — from ${s.source === 'OpenStreetMap' ? 'OpenStreetMap' : 'DataMeet'}. The list's location: ${coordsOf(listPlace(s) || s)}.` +
-    (places[s.id] ? ` Your location: ${coordsOf(s)}.` : '');
+    (places[s.id] ? ` Set by you: ${coordsOf(s)}.` : '');
 }
 function renderPlaces() {
   const s = stations.find(other => other.id === placeStation), changed = stations.filter(other => places[other.id]);
