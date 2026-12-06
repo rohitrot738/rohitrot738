@@ -1,3 +1,8 @@
 node_modules/
 www/
 __pycache__/
+# Built by loader_pipeline.py (CI uploads them as the railways-db artifact)
+indian_railways_complete.db
+rail_routes_full.json
+# The restricted IRSD archive: kept locally only, never published (see irsd/osm/README.md)
+station_network_analysis.zip

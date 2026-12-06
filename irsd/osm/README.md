@@ -140,7 +140,8 @@ national completeness percentages or independently verified facilities.
 ## Restricted IRSD matching
 
 The WIMT-derived IRSD archive has unresolved redistribution rights and is
-not included in release outputs. To generate a **private**, unreviewed
+not included in release outputs, nor in the repository (`.gitignore` keeps
+`station_network_analysis.zip` out): keep your own copy next to the checkout. To generate a **private**, unreviewed
 candidate CSV locally, run:
 
 ```

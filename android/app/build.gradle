@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// A release APK needs its own version code: an installed copy only updates to a higher one, so a release built without
+// APP_VERSION_CODE (it would be 1) could never be an update. Debug builds and tests may go without it.
+if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') } && !System.getenv("APP_VERSION_CODE")) {
+    throw new GradleException("Set APP_VERSION_CODE (and APP_VERSION_NAME) to build a release APK.")
+}
+
 android {
     namespace = "com.railtrack.app"
     compileSdk = rootProject.ext.compileSdkVersion

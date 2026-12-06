@@ -129,7 +129,7 @@ final class AppUpdate {
         new File(folder, name).delete();
         try {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(release.apkUrl))
-                .setTitle("Suffer Sathi update")
+                .setTitle("Safar Saathi update")
                 .setDescription("Downloading the new version")
                 .setMimeType(APK_MIME)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)

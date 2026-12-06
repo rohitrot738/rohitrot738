@@ -6,6 +6,8 @@ import java.util.regex.Pattern;
 
 final class UpdateVersions {
     private static final Pattern VERSION = Pattern.compile("(?m)^versionCode: ([0-9]+)$");
+    // The app is shown as "Safar Saathi", but its update release (suffer-sathi-updates) and APK names (Suffer-Sathi-N.apk)
+    // keep the old spelling: every installed copy looks for exactly these names, so changing them would stop its updates.
     private static final Pattern APK_NAME = Pattern.compile("^Suffer-Sathi-([0-9]{1,10})\\.apk$");
     /**
      * The repository's names, newest first: it is being renamed from rohitrot738 to safar-sathi, and an installed app

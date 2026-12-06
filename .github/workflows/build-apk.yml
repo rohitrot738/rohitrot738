@@ -42,7 +42,10 @@ jobs:
         run: python3 test_loader.py
 
       - name: Safar tracker self-test
-        run: node safar/test.cjs
+        run: |
+          node safar/test.cjs
+          # The page's files one by one, as a browser that opens safar/index.html loads them
+          SAFAR_FILES=separate node safar/test.cjs
 
       - name: Build railway database (timetable network)
         run: python3 loader_pipeline.py
@@ -196,7 +199,7 @@ jobs:
           tag="suffer-sathi-updates"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
-              --title "Suffer Sathi updates" --notes "versionCode: 0"
+              --title "Safar Saathi updates" --notes "versionCode: 0"
           fi
           body="$(gh release view "$tag" --json body --jq .body)"
           current="$(printf '%s\n' "$body" | sed -n 's/^versionCode: \([0-9][0-9]*\)$/\1/p')"
@@ -213,4 +216,4 @@ jobs:
           gh release upload "$tag" "$RUNNER_TEMP/$apk" --clobber
           printf 'versionCode: %s\n\nDownload **%s** and confirm installation to update.\n' \
             "$APP_VERSION_CODE" "$apk" > "$RUNNER_TEMP/release-notes"
-          gh release edit "$tag" --title "Suffer Sathi updates" --notes-file "$RUNNER_TEMP/release-notes" --latest=false
+          gh release edit "$tag" --title "Safar Saathi updates" --notes-file "$RUNNER_TEMP/release-notes" --latest=false

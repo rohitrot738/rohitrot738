@@ -313,7 +313,7 @@ public class MainActivity extends BridgeActivity {
         if (!canShowDialog()) return;
         updateDialog = new AlertDialog.Builder(this)
             .setTitle("A new version is out")
-            .setMessage("A new version of Suffer Sathi (" + release.code + ") is ready. Download it now?")
+            .setMessage("A new version of Safar Saathi (" + release.code + ") is ready. Download it now?")
             .setPositiveButton("Update", (dialog, which) -> {
                 if (AppUpdate.startDownload(this, release)) {
                     Toast.makeText(this, "Download started. You will be asked to install it when it is done.",

@@ -1,20 +1,19 @@
 {
-  "name": "railtrack",
+  "name": "safar-saathi",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "Safar Saathi: an offline Android companion that logs every station a train halts at or passes, from the phone's GPS.",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node safar/test.cjs && SAFAR_FILES=separate node safar/test.cjs",
+    "build:www": "sh scripts/build_www.sh"
   },
-  "keywords": [],
-  "author": "",
+  "author": "rohitrot738",
   "license": "ISC",
   "type": "module",
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.3.1",
     "@capacitor/android": "^8.6.0",
     "@capacitor/cli": "^8.6.0",
-    "@capacitor/core": "^8.6.0",
-    "sql.js": "^1.15.2"
+    "@capacitor/core": "^8.6.0"
   }
 }
