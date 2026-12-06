@@ -84,13 +84,18 @@ $('clear').onclick = () => {
 };
 // The journey log as CSV. A browser downloads it from a link; Android's WebView has no downloads, so in the app the
 // native side saves it in the phone's Download folder (or, on Android 9 and older, offers the share menu).
+// A time in the CSV: in the phone's own time, as the app shows it, and as spreadsheets read it (2026-12-06 11:47:42).
+function csvTime(t) {
+  const d = new Date(t), two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+}
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
   // speed_kmh: the speed a station was passed at; top_kmh: the highest speed on the way to the entry.
   const before = entriesBefore();
   return ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'].concat(log.map(e => (e.type === 'halt'
-    ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', new Date(e.arr).toISOString(), new Date(e.dep).toISOString(), '']
-    : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', new Date(e.t).toISOString(), '', Number.isFinite(e.kmh) ? e.kmh : ''])
+    ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', csvTime(e.arr), csvTime(e.dep), '']
+    : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', csvTime(e.t), '', Number.isFinite(e.kmh) ? e.kmh : ''])
     .concat(topOnTheWay(e, before.get(e)) ?? '').join(','))).join('\n');
 }
 function csvName(now = new Date()) {

@@ -1,4 +1,7 @@
 // What the checks share: the page put together as the app ships it, a stand-in for its browser (setup), and helpers.
+// The tests run on Indian time, as the phone of the app's user does: times the app writes in the phone's own time are
+// then told apart from UTC ones.
+process.env.TZ = 'Asia/Kolkata';
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
