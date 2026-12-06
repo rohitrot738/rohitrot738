@@ -2219,6 +2219,65 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     assert.equal(broken.elements['my-routes'].children.length, 0);
   }
 
+  // ---- Station locations: a station's location changed on the phone is kept by its id and put on the station lists
+  // before they are combined, so all of the app uses it; a reload and a new station list keep it. (0.001 degree of
+  // latitude is 111 m.)
+  {
+    const placesFetch = stationFetcher([['TST', 'Test Station', 28, 77], ['FAR', 'Far Station', 28.5, 77]],
+      [['OSM:1', 'Test Station', 28.02, 77, 'TST']]);
+    const station = (app, id) => app.context.searchStations(id === 'OSM:1' ? 'TEST STATION' : id).find(s => s.id === id);
+    const kept = app => JSON.parse(app.store.get('safar-station-places') || '{}');
+    // Without a change OpenStreetMap's Test Station is 2.2 km from the catalog's: two places, each watched.
+    const plain = setup(placesFetch);
+    await flush();
+    assert.equal(station(plain, 'OSM:1').sameAs, undefined);
+    // Moved to 122 m from it, the catalog's Test Station has the OSM one as the same station. Saved places that are not
+    // places are left out.
+    const moved = setup(placesFetch, [['safar-station-places', JSON.stringify({TST: {lat: 28.0189, lon: 77}, BAD: 'x', FAR: {lat: 200, lon: 1}})]]);
+    await flush();
+    assert.deepEqual([station(moved, 'TST').lat, station(moved, 'TST').lon], [28.0189, 77]);
+    assert.equal(station(moved, 'OSM:1').sameAs, 'TST');
+    assert.equal(station(moved, 'FAR').lat, 28.5);
+    assert.deepEqual(moved.context.listPlace(station(moved, 'TST')), {lat: 28, lon: 77});
+    assert.equal(moved.context.loggedStation(station(moved, 'OSM:1')).id, 'TST');
+    // A change during the session: kept, and the route in use goes by it at once.
+    moved.context.useRoute([station(moved, 'TST'), station(moved, 'FAR')], 'Test route');
+    assert.equal(moved.context.setPlace(station(moved, 'FAR'), {lat: 28.6, lon: 77}), true);
+    assert.deepEqual(kept(moved).FAR, {lat: 28.6, lon: 77});
+    assert.equal(station(moved, 'FAR').lat, 28.6);
+    moved.elements.start.onclick();
+    moved.watches[0].success(fix(28.58, 100000));
+    assert.match(moved.elements.next.textContent, /^Likely next station: Far Station \(FAR\), 2\.22 km/);
+    moved.elements.stop.onclick();
+    // A reload, and the saved station list alone (no internet), keep it.
+    const again = setup(placesFetch, [...moved.store]);
+    await flush();
+    assert.equal(station(again, 'FAR').lat, 28.6);
+    const offline = setup(async () => { throw new Error('offline'); }, [...moved.store]);
+    await flush();
+    assert.equal(station(offline, 'FAR').lat, 28.6);
+    // Back to the list's location: the change is gone.
+    assert.equal(moved.context.setPlace(station(moved, 'FAR'), null), true);
+    assert.equal(station(moved, 'FAR').lat, 28.5);
+    assert.equal('FAR' in kept(moved), false);
+    // A full storage saves nothing and changes nothing.
+    const setItem = moved.context.localStorage.setItem;
+    moved.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    assert.equal(moved.context.setPlace(station(moved, 'FAR'), {lat: 28.7, lon: 77}), false);
+    moved.context.localStorage.setItem = setItem;
+    assert.equal(station(moved, 'FAR').lat, 28.5);
+    assert.equal('FAR' in kept(moved), false);
+    // A station of the user's own changes its own record; it has no list location.
+    const own = setup(placesFetch, [['safar-my-stations', JSON.stringify([{id: 'MY:a', name: 'Own Halt', lat: 28.3, lon: 77}])]]);
+    await flush();
+    const ownHalt = own.context.searchStations('OWN HALT')[0];
+    assert.equal(own.context.listPlace(ownHalt), null);
+    assert.equal(own.context.setPlace(ownHalt, {lat: 28.31, lon: 77.01}), true);
+    assert.deepEqual(JSON.parse(own.store.get('safar-my-stations'))[0], {id: 'MY:a', name: 'Own Halt', lat: 28.31, lon: 77.01});
+    assert.equal(own.context.searchStations('OWN HALT')[0].lat, 28.31);
+    assert.equal(own.store.has('safar-station-places'), false);
+  }
+
   // ---- The menu (☰). Each of its pages takes the place of the screen it was opened from; Back returns to that screen,
   // and a route put in use from a page opens the main screen.
   const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));

@@ -481,8 +481,11 @@ let viaCount = 0; // via boxes shown so far (up to 3)
 // Stations the user added, with their location, and routes made by hand; both kept on the phone. The stations join
 // the lists the app ships and downloads (listed) in stations, so search, routes and the log take them like any other.
 const MY_STATIONS_KEY = 'safar-my-stations', MY_ROUTES_KEY = 'safar-my-routes', MY_SOURCE = 'Added by you';
+const PLACES_KEY = 'safar-station-places';
 const PLACE_ACCURACY = 100; // m; a position less accurate than this is offered with a warning
 let myStations = readMine(), myRoutes = readMyRoutes(), listed = [], handStops = [], editingMine = null;
+// The station lists as read, before the user's changes of location (places) are put on them.
+let places = readPlaces(), catalogList = [], osmList = [];
 let openStop = null;  // the stop in progress: {start, moved, near, d, still}
 let leaving = false;  // moved off from a standstill at 2.7 km/h and not yet at 5 km/h
 let closed = [];      // visits that only reached a wide ring and left the zone, waiting to be compared
@@ -1052,6 +1055,59 @@ function readMine() {
     .filter(s => s && typeof s.id === 'string' && s.id.startsWith('MY:') && typeof s.name === 'string' && s.name.trim() && goodPlace(s.lat, s.lon))
     .map(s => ({id: s.id, name: s.name, lat: s.lat, lon: s.lon, source: MY_SOURCE, ...(typeof s.code === 'string' && s.code ? {code: s.code} : {})}));
 }
+// ---- Station locations changed on the phone: kept by station id and put on the stations of the lists (DataMeet and
+// project, OpenStreetMap) before the two are combined, so all of the app goes by them and a new list keeps them. A
+// station of the user's own has its own record changed instead.
+function readPlaces() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PLACES_KEY) || '{}');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    const kept = {};
+    for (const [id, place] of Object.entries(saved)) if (place && goodPlace(place.lat, place.lon)) kept[id] = {lat: place.lat, lon: place.lon};
+    return kept;
+  } catch (e) { console.warn('Not read: ' + PLACES_KEY, e); return {}; }
+}
+function withPlaces(list) { return list.map(s => (places[s.id] ? {...s, ...places[s.id]} : s)); }
+function useLists(catalog, osm) {
+  catalogList = catalog;
+  osmList = osm;
+  useStations(combineStations(withPlaces(catalog), withPlaces(osm)));
+}
+// The list's own location of a station; none for a station of the user's own.
+function listPlace(s) {
+  if (s.source === MY_SOURCE) return null;
+  const original = catalogList.find(item => item.id === s.id) || osmList.find(item => item.id === s.id);
+  return original ? {lat: original.lat, lon: original.lon} : null;
+}
+// The station that is logged for s: not an OpenStreetMap station that is the same as a catalog one (sameAs).
+function loggedStation(s) { return (s.sameAs && stations.find(other => other.id === s.sameAs)) || s; }
+// A station's location changed (place: {lat, lon}), or put back to the list's (null). False when it could not be kept.
+function setPlace(s, place) {
+  if (s.source === MY_SOURCE) {
+    const mine = myStations.find(other => other.id === s.id);
+    if (!mine || !place) return false;
+    return replaceMine(myStations.map(other => (other === mine ? {...mine, lat: place.lat, lon: place.lon} : other)));
+  }
+  const next = {...places};
+  if (place) next[s.id] = {lat: place.lat, lon: place.lon};
+  else delete next[s.id];
+  try { localStorage.setItem(PLACES_KEY, JSON.stringify(next)); }
+  catch (e) { console.warn('Station location not saved', e); return false; }
+  places = next;
+  refreshStations();
+  return true;
+}
+// The lists combined again after a change: the route in use and the one made by hand take the new stations, and
+// Find route's network is made again.
+function refreshStations() {
+  useStations(combineStations(withPlaces(catalogList), withPlaces(osmList)));
+  const byId = new Map(stations.map(s => [s.id, s])), now = s => byId.get(s.id) || s;
+  if (route) route = route.map(now);
+  handStops = handStops.map(now);
+  edgeGraph = null;
+  renderHand();
+}
+
 function readMyRoutes() {
   return readSaved(MY_ROUTES_KEY)
     .filter(r => r && typeof r.name === 'string' && r.name.trim() && Array.isArray(r.ids) && r.ids.length >= 2 && r.ids.every(id => typeof id === 'string'))
@@ -1426,7 +1482,7 @@ async function loadStations() {
     const rows = await r.json(), osmRows = await osmResponse.json();
     const catalog = parseStations(rows, 'DataMeet + project fallback');
     const osmCatalog = parseStations(osmRows, 'OpenStreetMap');
-    useStations(combineStations(catalog, osmCatalog));
+    useLists(catalog, osmCatalog);
     stationListsLoaded = true;
     edgeGraph = null;   // links were filtered by the stations known when the graph was built
     restoreRoute();
@@ -2358,7 +2414,7 @@ try {
     const data = JSON.parse(cached);
     const catalog = parseStations(data.catalog, 'DataMeet + project fallback');
     const osmCatalog = parseStations(data.osm, 'OpenStreetMap');
-    useStations(combineStations(catalog, osmCatalog));
+    useLists(catalog, osmCatalog);
     // Not marked as loaded: this is the list an earlier version saved. The list this version ships is still read
     // below, or an update would never bring its new stations.
     dataStatus(`Saved station list ready: DataMeet/project ${catalog.length} + OSM ${osmCatalog.length} stations`, false);
@@ -2367,7 +2423,7 @@ try {
     if (legacy) {
       const rows = JSON.parse(legacy);
       const catalog = parseStations(rows, 'DataMeet + project fallback');
-      useStations(catalog);
+      useLists(catalog, []);
       dataStatus(`Saved station list ready: DataMeet/project ${catalog.length}; OSM update pending`, false);
     }
   }
