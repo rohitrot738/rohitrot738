@@ -5,14 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Suffer Sathi</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
-header{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 4px;background:#1e293b;font-weight:700}
+/* The theme's colours (see THEMES); these are the night theme's. The clock keeps its own dark colours. */
+:root{--bg:#0f172a;--card:#1e293b;--raised:#334155;--alt:#475569;--on-alt:#ffffff;--text:#e2e8f0;--muted:#94a3b8;--accent:#2563eb;--on-accent:#ffffff}
+body{font-family:system-ui,sans-serif;margin:0;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 4px;background:var(--card);font-weight:700}
 #menu-open{margin:0;padding:8px 12px;background:transparent;color:inherit;font-size:22px;line-height:1}
 body.clockmode #menu-open{display:none}
 #menu-shade{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:rgba(0,0,0,.5)}
 #menu{position:fixed;top:0;bottom:0;left:0;z-index:21;width:min(80vw,300px);box-sizing:border-box;padding:12px 8px;overflow-y:auto;
-  background:#1e293b;box-shadow:4px 0 16px rgba(0,0,0,.5)}
-#menu button{display:block;width:100%;margin:2px 0;padding:14px 12px;text-align:left;font-size:17px;background:transparent;color:#e2e8f0}
+  background:var(--card);box-shadow:4px 0 16px rgba(0,0,0,.5)}
+#menu button{display:block;width:100%;margin:2px 0;padding:14px 12px;text-align:left;font-size:17px;background:transparent;color:var(--text)}
 #menu-shade[hidden],#menu[hidden]{display:none}
 .page-bar{display:flex;align-items:center;gap:12px;margin:8px 0 4px}
 .page-bar button{margin:0}
@@ -23,22 +25,28 @@ select,button,input{font-size:16px;padding:10px;border-radius:8px;border:0;margi
 input{width:100%;max-width:100%;box-sizing:border-box}
 input[type=checkbox]{width:22px;height:22px;margin:0;padding:0;flex:none}
 #route-list label{display:flex;gap:10px;align-items:center;padding:6px 0}
-button{background:#2563eb;color:#fff}button.alt{background:#475569}
-.card{background:#1e293b;border-radius:10px;padding:10px 12px;margin:8px 0}
-.small{color:#94a3b8;font-size:13px}
+button{background:var(--accent);color:var(--on-accent)}button.alt{background:var(--alt);color:var(--on-alt)}
+.card{background:var(--card);border-radius:10px;padding:10px 12px;margin:8px 0}
+#clock-card{background:#1e293b;color:#e2e8f0}
+.small{color:var(--muted);font-size:13px}
 .suggest{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
-.suggest button{display:block;width:100%;text-align:left;background:#334155;margin:2px 0;padding:8px 10px}
+.suggest button{display:block;width:100%;text-align:left;background:var(--raised);color:var(--on-alt);margin:2px 0;padding:8px 10px}
 /* Log entries: a halt is marked amber, a station passed without stopping green. */
 .stop{border-left:4px solid #f59e0b}.pass{border-left:4px solid #22c55e}
 /* The speed record: a graph of the journey's speed as wide as the card, and a few lines under it. */
 #speed-card summary,#mine-card summary,#hand-card summary{cursor:pointer}
 #train-type{display:inline-flex;margin:8px 8px 8px 0;border-radius:8px;overflow:hidden;vertical-align:middle}
-#train-type button{margin:0;border-radius:0;background:#334155;color:#e2e8f0}
-#train-type button.on{background:#2563eb;color:#fff}
+#train-type button{margin:0;border-radius:0;background:var(--raised);color:var(--on-alt)}
+#train-type button.on{background:var(--accent);color:var(--on-accent)}
+#theme-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:8px}
+#theme-list .theme{margin:0;padding:10px;border:3px solid transparent;border-radius:10px;display:flex;flex-direction:column;gap:8px;text-align:left}
+#theme-list .theme.on{border-color:currentColor}
+.theme-sample{display:flex;gap:4px;height:18px}
+.theme-sample i{flex:1;border-radius:4px}
 #mine-list,#hand-list,#my-routes{list-style:none;padding-left:0;margin:6px 0}
 #mine-list li,#hand-list li,#my-routes li{display:flex;align-items:center;gap:6px;padding:2px 0}
 #hand-list{counter-reset:stop}#hand-list li{counter-increment:stop}
-#hand-list li::before{content:counter(stop) ".";min-width:1.6em;color:#94a3b8}
+#hand-list li::before{content:counter(stop) ".";min-width:1.6em;color:var(--muted)}
 #mine-list span,#hand-list span,#my-routes span{flex:1;min-width:0;overflow-wrap:anywhere}
 #mine-list button,#hand-list button,#my-routes button{margin:0;padding:6px 10px;flex:none}
 #hand-list button:disabled{opacity:.35}#speed-graph svg{display:block;width:100%;height:auto;margin-top:10px}
@@ -277,6 +285,10 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 </section>
 <section class="page" id="page-theme" hidden>
 <div class="page-bar"><button id="back-theme" class="alt" type="button">← Back</button><b>Theme</b></div>
+<div class="card">
+  <div class="small">The colours of the app; the clock keeps its own.</div>
+  <div id="theme-list"></div>
+</div>
 </section>
 <section class="page" id="page-update" hidden>
 <div class="page-bar"><button id="back-update" class="alt" type="button">← Back</button><b>Update</b></div>
@@ -328,6 +340,59 @@ function renderTrainType() {
     $('train-' + type).className = on ? 'on' : '';
     $('train-' + type).ariaPressed = String(on);
     $('set-' + type).checked = on;
+  }
+}
+
+// Colour themes: each sets the page's colours through CSS variables; the clock keeps its own dark colours. Every
+// pair that text is shown in reads clearly (contrast 4.5 or more).
+const THEME_KEY = 'safar-theme';
+const THEMES = [
+  ['night', 'Night', '#0f172a #1e293b #334155 #475569 #ffffff #e2e8f0 #94a3b8 #2563eb #ffffff'],
+  ['light', 'Light', '#f1f5f9 #ffffff #e2e8f0 #cbd5e1 #0f172a #0f172a #475569 #2563eb #ffffff'],
+  ['black', 'Black', '#000000 #141414 #262626 #404040 #ffffff #f5f5f5 #a3a3a3 #2563eb #ffffff'],
+  ['ocean', 'Ocean', '#082f49 #0c4a6e #075985 #0e7490 #ffffff #e0f2fe #bae6fd #0369a1 #ffffff'],
+  ['forest', 'Forest', '#052e16 #14532d #166534 #15803d #ffffff #dcfce7 #bbf7d0 #15803d #ffffff'],
+  ['maroon', 'Maroon', '#2a0a0a #450a0a #7f1d1d #991b1b #ffffff #fee2e2 #fecaca #b91c1c #ffffff'],
+  ['purple', 'Purple', '#1e1b4b #312e81 #3730a3 #4338ca #ffffff #e0e7ff #c7d2fe #7c3aed #ffffff'],
+  ['teal', 'Teal', '#042f2e #134e4a #115e59 #0f766e #ffffff #ccfbf1 #99f6e4 #0f766e #ffffff'],
+  ['charcoal', 'Charcoal', '#18181b #27272a #3f3f46 #52525b #ffffff #f4f4f5 #a1a1aa #c2410c #ffffff'],
+  ['saffron', 'Saffron', '#fff7ed #ffffff #ffedd5 #fed7aa #431407 #431407 #9a3412 #c2410c #ffffff'],
+  ['sepia', 'Sepia', '#f5ecd7 #fbf6e9 #ebe0c5 #dccca4 #3b2f1e #3b2f1e #6b5638 #7c4f24 #ffffff'],
+  ['contrast', 'High contrast', '#000000 #000000 #1f1f1f #333333 #ffffff #ffffff #e5e5e5 #ffd600 #000000']
+].map(([id, name, colours]) => ({id, name, colours: colours.split(' ')}));
+const THEME_VARS = ['--bg', '--card', '--raised', '--alt', '--on-alt', '--text', '--muted', '--accent', '--on-accent'];
+let themeNow = 'night';
+function applyTheme(id) {
+  const theme = THEMES.find(t => t.id === id) || THEMES[0];
+  themeNow = theme.id;
+  THEME_VARS.forEach((name, i) => document.documentElement.style.setProperty(name, theme.colours[i]));
+  renderThemes();
+}
+function chooseTheme(id) {
+  applyTheme(id);
+  try { localStorage.setItem(THEME_KEY, themeNow); } catch (e) { console.warn('Theme not saved', e); }
+}
+// Each theme as a button in its own colours: its name, and its card, accent and button colours side by side.
+function renderThemes() {
+  $('theme-list').replaceChildren();
+  for (const theme of THEMES) {
+    const [bg, card, raised, , , text, , accent] = theme.colours;
+    const b = document.createElement('button'), sample = document.createElement('span'), name = document.createElement('span');
+    b.type = 'button';
+    b.className = theme.id === themeNow ? 'theme on' : 'theme';
+    b.ariaPressed = String(theme.id === themeNow);
+    b.style.background = bg;
+    b.style.color = text;
+    sample.className = 'theme-sample';
+    for (const colour of [card, accent, raised]) {
+      const bar = document.createElement('i');
+      bar.style.background = colour;
+      sample.append(bar);
+    }
+    name.textContent = theme.name;
+    b.append(sample, name);
+    b.onclick = () => chooseTheme(theme.id);
+    $('theme-list').append(b);
   }
 }
 
@@ -2163,6 +2228,7 @@ $('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); }
 $('set-mail').onchange = () => setTrainType('mail');
 $('set-goods').onchange = () => setTrainType('goods');
 $('profile-save').onclick = saveProfile;
+applyTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })());
 showProfile();
 $('train-mail').onclick = () => setTrainType('mail');
 $('train-goods').onclick = () => setTrainType('goods');

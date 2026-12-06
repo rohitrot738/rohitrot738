@@ -15,7 +15,8 @@ function setup(fetch, saved, capacitor = null, screen = null) {
       click() {}
     };
   }
-  const document = {getElementById(id) { return elements[id] ||= element(); }, createElement: element, body: elements.body = element()};
+  const documentElement = Object.assign(element(), {style: {setProperty(name, value) { this[name] = value; }}});
+  const document = {getElementById(id) { return elements[id] ||= element(); }, createElement: element, body: elements.body = element(), documentElement};
   const store = new Map(saved || []);
   const localStorage = {getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)};
   const watches = [], currents = [];
@@ -2303,6 +2304,36 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileKept.elements[id].value), ['Asha Verma', '9876543210', 'asha@example.com']);
   const profileBroken = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', '{x']]);
   assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileBroken.elements[id].value), ['', '', '']);
+
+  // ---- Themes: twelve, each setting the page's colours (the clock keeps its own dark colours). Every pair of colours
+  // that text is shown in reads clearly (WCAG contrast 4.5 or more). The choice is kept and comes back.
+  const themed = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  const themeRows = () => themed.elements['theme-list'].children;
+  const rootStyle = themed.context.document.documentElement.style;
+  assert.deepEqual(themeRows().map(b => b.children[1].textContent), ['Night', 'Light', 'Black', 'Ocean', 'Forest', 'Maroon', 'Purple', 'Teal',
+    'Charcoal', 'Saffron', 'Sepia', 'High contrast']);
+  assert.deepEqual([themeRows()[0].className, themeRows()[0].ariaPressed, rootStyle['--bg']], ['theme on', 'true', '#0f172a']);
+  const luminance = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  for (let i = 0; i < 12; i++) {
+    themeRows()[i].onclick();
+    const v = name => rootStyle['--' + name];
+    assert.deepEqual(Object.keys(rootStyle).filter(k => k.startsWith('--')).sort(),
+      ['--accent', '--alt', '--bg', '--card', '--muted', '--on-accent', '--on-alt', '--raised', '--text'], i);
+    for (const [fore, back] of [['text', 'bg'], ['text', 'card'], ['muted', 'card'], ['on-accent', 'accent'], ['on-alt', 'alt'], ['on-alt', 'raised']])
+      assert.ok(contrast(v(fore), v(back)) >= 4.5, `${themeRows()[i].children[1].textContent}: ${fore} on ${back}`);
+    assert.deepEqual(themeRows().map(b => b.className), Array.from({length: 12}, (_, j) => (j === i ? 'theme on' : 'theme')));
+  }
+  themeRows()[1].onclick();
+  assert.deepEqual([rootStyle['--bg'], rootStyle['--text'], themed.store.get('safar-theme')], ['#f1f5f9', '#0f172a', 'light']);
+  assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'light']]).context.document.documentElement.style['--bg'], '#f1f5f9');
+  assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'nope']]).context.document.documentElement.style['--bg'], '#0f172a');
+  assert.match(html, /#clock-card\{background:#1e293b;color:#e2e8f0\}/);
+  assert.match(html, /body\.clockmode::before\{[^}]*background:#0f172a\}/);
 
   // ---- Everything the app shows is in English (its name, Suffer Sathi, aside): the page's text, placeholders and
   // labels, every message its script writes, and the native side's dialogs, toasts and notifications.
