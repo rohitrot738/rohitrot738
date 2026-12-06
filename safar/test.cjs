@@ -572,7 +572,18 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   await badRoute.elements['find-route'].onclick();
   assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)']);
   // Its button opens the route by hand on its page; made there and used, the route opens the main screen and the
-  // button goes.
+  // button goes. (Find route failing for another reason, the route files not loading, does not offer it.)
+  const noFiles = setup(async url => {
+    if (url === 'osm-station-routes.json' || url === 'edges.json') throw new Error('offline');
+    return stationFetcher([['A','A',28,77],['B','B',29,77],['C','C',30,77]])(url);
+  });
+  await flush();
+  noFiles.elements.origin.value = 'A';
+  noFiles.elements.destination.value = 'C';
+  await noFiles.elements['find-route'].onclick();
+  assert.match(noFiles.elements['route-status'].textContent, /^Could not make the route: /);
+  assert.doesNotMatch(noFiles.elements['route-status'].textContent, /no path found/);
+  assert.notEqual(noFiles.elements['hand-open'].hidden, false);
   badRoute.elements['hand-open'].onclick();
   assert.equal(badRoute.elements['page-mine'].hidden, false);
   badRoute.elements['hand-station'].value = 'C';
@@ -2292,9 +2303,11 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.deepEqual(JSON.parse(settings.store.get('safar-profile')), asha);
   assert.equal(box('profile-status').textContent, 'Saved on this phone.');
   assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => box(id).value), ['Asha Verma', '9876543210', 'asha@example.com']);
-  box('profile-mobile').value = '098765-43210';
+  box('profile-mobile').value = '098765-43211';
   box('profile-save').onclick();
-  assert.equal(JSON.parse(settings.store.get('safar-profile')).mobile, '9876543210');
+  assert.deepEqual([JSON.parse(settings.store.get('safar-profile')).mobile, box('profile-status').textContent], ['9876543211', 'Saved on this phone.']);
+  box('profile-mobile').value = '9876543210';
+  box('profile-save').onclick();
   box('profile-mobile').value = '12345';
   box('profile-save').onclick();
   assert.equal(box('profile-status').textContent, 'The mobile number has 10 digits.');
@@ -2312,8 +2325,10 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   // Back when the app is opened again; anything else kept leaves the boxes empty.
   const profileKept = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', JSON.stringify(asha)]]);
   assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileKept.elements[id].value), ['Asha Verma', '9876543210', 'asha@example.com']);
-  const profileBroken = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', '{x']]);
-  assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileBroken.elements[id].value), ['', '', '']);
+  for (const junk of ['{x', 'null', JSON.stringify({name: 7, mobile: null, email: ['x']})]) {
+    const profileBroken = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', junk]]);
+    assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileBroken.elements[id].value), ['', '', ''], junk);
+  }
 
   // ---- Themes: twelve, each setting the page's colours (the clock keeps its own dark colours). Every pair of colours
   // that text is shown in reads clearly (WCAG contrast 4.5 or more). The choice is kept and comes back.
