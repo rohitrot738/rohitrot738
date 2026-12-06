@@ -16,15 +16,18 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.WebViewListener;
 
 import java.io.File;
@@ -32,12 +35,15 @@ import java.lang.ref.WeakReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 public class MainActivity extends BridgeActivity {
     private static final long CHECK_EVERY_MS = 10 * 60 * 1000L;
     private static WeakReference<MainActivity> visible = new WeakReference<>(null);
 
+    private static final String BACK_TAG = "SathiBack";
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
+    private OnBackPressedCallback backCallback;
     private AlertDialog updateDialog;
     private volatile long lastCheck;
     /** The version the user put off; it is not offered again until the app is restarted or a notification is tapped. */
@@ -61,6 +67,17 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafarBufferPlugin.class);
         registerPlugin(SafarFilesPlugin.class);
         super.onCreate(savedInstanceState);
+        // The phone's Back closes the page's menu or one of its pages first (the page says whether it did one);
+        // otherwise it does what it always does. On Android 13 and later it comes here, through Android's back
+        // callback (the manifest asks for that, and Android 16 does it for every app made for it); on older Android it
+        // comes as a key, see dispatchKeyEvent.
+        backCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                askPageBack("callback");
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
         LocalBroadcastManager.getInstance(this).registerReceiver(fixReceiver, new IntentFilter(FIX_BROADCAST));
         keepPageAlive();
         JobScheduler scheduler = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
@@ -148,6 +165,39 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
     }
 
+    /**
+     * On Android 12 and earlier Back comes as a key, which goes to the focused view first, the page's WebView, and does
+     * not reach the callback above: it is taken here, before the views. (From Android 13 on, Android hands Back to the
+     * callback before any view sees the key.)
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) askPageBack("key");
+        return true;
+    }
+
+    /** Asks the page to close its menu or a page; when it had none open, Back does what it always does. */
+    private void askPageBack(String how) {
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        Log.d(BACK_TAG, "Back (" + how + "): asking the page");
+        if (webView == null) {
+            passBack();
+            return;
+        }
+        webView.evaluateJavascript("window.safarBack ? window.safarBack() === true : false", result -> {
+            Log.d(BACK_TAG, "Back: the page answered " + result);
+            if (!"true".equals(result)) passBack();
+        });
+    }
+
+    /** Back as the phone does it without this app's own handling. */
+    private void passBack() {
+        backCallback.setEnabled(false);
+        getOnBackPressedDispatcher().onBackPressed();
+        backCallback.setEnabled(true);
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -189,14 +239,31 @@ public class MainActivity extends BridgeActivity {
      * user or a finished download brought us here, which skips the wait between checks and a version put off earlier.
      */
     private void refreshUpdate(boolean asked) {
-        if (AppUpdate.debuggable(this)) return;
+        refreshUpdate(asked, null);
+    }
+
+    /** A check asked for on the page's Update: like one the user asked for, and it reports what it found. */
+    void checkUpdateNow(Consumer<JSObject> done) {
+        refreshUpdate(true, done);
+    }
+
+    private void refreshUpdate(boolean asked, Consumer<JSObject> done) {
+        if (AppUpdate.debuggable(this)) {
+            report(done, "debug", 0, 0);
+            return;
+        }
         try {
             updates.execute(() -> {
+                long installed = 0;
                 try {
-                    long installed = AppUpdate.installedCode(this);
-                    if (AppUpdate.pendingCode(this) > 0) {
+                    installed = AppUpdate.installedCode(this);
+                    long pending = AppUpdate.pendingCode(this);
+                    if (pending > 0) {
                         int state = AppUpdate.downloadState(this);
-                        if (state == AppUpdate.RUNNING) return;
+                        if (state == AppUpdate.RUNNING) {
+                            report(done, "running", installed, pending);
+                            return;
+                        }
                         if (state == AppUpdate.DONE) AppUpdate.finish(this);
                         else AppUpdate.forget(this);
                     }
@@ -204,22 +271,42 @@ public class MainActivity extends BridgeActivity {
                     if (apk != null) {
                         long code = UpdateVersions.codeFromApkName(apk.getName());
                         if (asked || code != putOff) runOnUiThread(() -> offerInstall(apk, code));
+                        report(done, "ready", installed, code);
                         return;
                     }
                     long now = SystemClock.elapsedRealtime();
                     if (!asked && lastCheck != 0 && now - lastCheck < CHECK_EVERY_MS) return;
                     AppUpdate.Release release = AppUpdate.fetch();
                     lastCheck = now;
-                    if (release == null || release.apkUrl == null || release.code <= installed) return;
+                    if (release == null || release.apkUrl == null) {
+                        report(done, "failed", installed, 0);
+                        return;
+                    }
+                    if (release.code <= installed) {
+                        report(done, "latest", installed, release.code);
+                        return;
+                    }
                     if (!asked && release.code == putOff) return;
                     runOnUiThread(() -> offerDownload(release));
+                    report(done, "newer", installed, release.code);
                 } catch (Exception e) {
                     Log.w(AppUpdate.TAG, "Update check failed", e);
+                    report(done, "failed", installed, 0);
                 }
             });
         } catch (RejectedExecutionException e) {
             Log.w(AppUpdate.TAG, "Update check skipped", e);
+            report(done, "failed", 0, 0);
         }
+    }
+
+    private static void report(Consumer<JSObject> done, String state, long installed, long latest) {
+        if (done == null) return;
+        JSObject result = new JSObject();
+        result.put("state", state);
+        result.put("installed", installed);
+        result.put("latest", latest);
+        done.accept(result);
     }
 
     private void offerDownload(AppUpdate.Release release) {

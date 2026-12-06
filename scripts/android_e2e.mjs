@@ -719,7 +719,11 @@ async function main() {
   shot('route-screen-after-clear');
 
   // ---- A station of the user's own, at the phone's location, and a route made by hand with it: both stay on the
-  // phone, and the route comes back with the app.
+  // phone, and the route comes back with the app. They are on their own page, opened from the route screen.
+  await tap(page, '#mine-open');
+  await sleep(800);
+  check(await page.run(`return !document.getElementById('page-mine').hidden && document.getElementById('route-screen').hidden;`),
+    'the route screen opens My stations and routes');
   await page.run(`const card = document.getElementById('mine-card'); card.open = true; card.scrollIntoView({block: 'start'});`);
   await sleep(800);
   await tap(page, '#mine-here');
@@ -775,6 +779,97 @@ async function main() {
   check(reopened.rows[1] === 'E2E Halt (EEH)' && reopened.mine.length === 1 && reopened.routes[0] === 'E2E route · 3 stations',
     'the station, the route by hand and My routes are there after the app is opened again', JSON.stringify(reopened));
 
+  // ---- The menu: each page opens over the screen and Back returns to it. Goods is chosen in Settings (and shows by
+  // Start), a theme changes the app's colours, the profile is kept, and Update and About show the version (a test
+  // build does not update itself).
+  const openFromMenu = async name => {
+    await tap(page, '#menu-open');
+    await sleep(700);
+    await tap(page, '#menu-' + name);
+    await sleep(700);
+  };
+  await tap(page, '#menu-open');
+  await sleep(700);
+  const menuShown = await page.run(`const menu = document.getElementById('menu'); return !menu.hidden && menu.getBoundingClientRect().width > 100;`);
+  check(menuShown, 'the ☰ button opens the menu');
+  shot('menu');
+  await tap(page, '#menu-settings');
+  await sleep(700);
+  await tap(page, '#set-goods');
+  await sleep(400);
+  const goodsChosen = await page.run(`return {kept: localStorage.getItem('safar-train'), byStart: document.getElementById('train-goods').className,
+    page: !document.getElementById('page-settings').hidden, menu: document.getElementById('menu').hidden};`);
+  check(goodsChosen.kept === 'goods' && goodsChosen.byStart === 'on' && goodsChosen.page && goodsChosen.menu, 'Settings: a goods train, shown by Start too',
+    JSON.stringify(goodsChosen));
+  shot('settings');
+  await tap(page, '#back-settings');
+  await sleep(500);
+  await openFromMenu('theme');
+  await page.run(`document.getElementById('theme-list').children[1].click();`);
+  await sleep(500);
+  const lightColour = await page.run(`return getComputedStyle(document.body).backgroundColor;`);
+  check(lightColour === 'rgb(241, 245, 249)', 'a theme changes the colours of the app', lightColour);
+  shot('theme-light');
+  await page.run(`document.getElementById('theme-list').children[0].click();`);
+  await tap(page, '#back-theme');
+  await sleep(500);
+  await openFromMenu('profile');
+  await page.run(`document.getElementById('profile-name').value = 'Test Driver'; document.getElementById('profile-mobile').value = '+91 98765 43210';
+    document.getElementById('profile-email').value = 'driver@example.com';`);
+  await tap(page, '#profile-save');
+  await sleep(400);
+  const profileKept = await page.run(`return {said: document.getElementById('profile-status').textContent, kept: localStorage.getItem('safar-profile')};`);
+  check(profileKept.said === 'Saved on this phone.' && JSON.parse(profileKept.kept || '{}').mobile === '9876543210', 'the profile is kept on the phone',
+    JSON.stringify(profileKept));
+  await tap(page, '#back-profile');
+  await sleep(500);
+  await openFromMenu('update');
+  await tap(page, '#update-check');
+  await sleep(1500);
+  const updateSeen = await page.run(`return {version: document.getElementById('update-version').textContent, said: document.getElementById('update-status').textContent};`);
+  log('update page:', JSON.stringify(updateSeen));
+  check(/^Installed: version \d+$/.test(updateSeen.version) && updateSeen.said === 'This is a test build: it does not update itself.',
+    'Update shows the version and checks', JSON.stringify(updateSeen));
+  shot('update');
+  await tap(page, '#back-update');
+  await sleep(500);
+  await openFromMenu('about');
+  const aboutSeen = await page.run(`return document.getElementById('about-version').textContent;`);
+  check(/^Version \d+$/.test(aboutSeen), 'About shows the version', aboutSeen);
+  shot('about');
+  await tap(page, '#back-about');
+  await sleep(500);
+  // The phone's Back closes the menu, then a page, and the app stays open.
+  await tap(page, '#menu-open');
+  await sleep(700);
+  shell('input keyevent 4');
+  await sleep(1000);
+  const menuClosed = await page.run(`return document.getElementById('menu').hidden;`);
+  await openFromMenu('settings');
+  shell('input keyevent 4');
+  await sleep(1000);
+  const pageClosed = await page.run(`return document.getElementById('page-settings').hidden && !document.getElementById('main-screen').hidden;`);
+  check(menuClosed === true && pageClosed === true, "the phone's Back closes the menu and a page", JSON.stringify({menuClosed, pageClosed}));
+  const backAtMain = await page.run(`return [document.getElementById('main-screen').hidden, ...['settings', 'profile', 'mine', 'theme', 'update', 'about']
+    .map(name => document.getElementById('page-' + name).hidden)];`);
+  check(backAtMain.join() === 'false,true,true,true,true,true,true', 'Back returns to the screen the page was opened from', backAtMain.join());
+  // Android 13 and later hand Back to the app through its back callback (Android 16 does it for every app made for
+  // it), older Android as a key: the emulator's Android 14 should do what most phones now do.
+  const backRoutes = quiet(() => adb('logcat', '-d', '-v', 'brief', '-s', 'SathiBack:V')).split('\n')
+    .filter(line => line.includes('asking the page'));
+  check(backRoutes.length === 2 && backRoutes.every(line => line.includes('Back (callback)')),
+    "Back reaches the app through Android's back callback", backRoutes.join(' | '));
+  // With nothing open, Back leaves the app as usual, and the app opens again. (The test starts the app by its name,
+  // not from the launcher, so Android closes it on Back rather than putting it behind: the page is opened afresh.)
+  shell('input keyevent 4');
+  await sleep(1500);
+  const leftOnBack = !inFront();
+  launch();
+  page.close();
+  page = await openPage();
+  const openedAgain = inFront() && await page.run(`return !!document.getElementById('menu-open');`);
+  check(leftOnBack && openedAgain, 'with nothing open, Back leaves the app, and the app opens again', JSON.stringify({leftOnBack, openedAgain}));
+
   await untilUntied('a second start of the app', 20000);
   page.close();
 }
@@ -784,7 +879,7 @@ main().catch(error => {
 }).finally(() => {
   if (failures.length) {
     console.log('\n--- app log');
-    console.log(quiet(() => adb('logcat', '-d', '-t', '400', '-s', 'SathiTracking:V', 'SathiUpdate:V', 'Capacitor:V', 'Capacitor/Console:V', 'Capacitor/Plugin:V', 'AndroidRuntime:E', 'chromium:W')));
+    console.log(quiet(() => adb('logcat', '-d', '-t', '400', '-s', 'SathiTracking:V', 'SathiUpdate:V', 'SathiBack:V', 'Capacitor:V', 'Capacitor/Console:V', 'Capacitor/Plugin:V', 'AndroidRuntime:E', 'chromium:W')));
     console.log(`\n${failures.length} FAILED:`);
     for (const failure of failures) console.log(' - ' + failure);
     process.exit(1);

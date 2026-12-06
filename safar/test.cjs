@@ -15,7 +15,8 @@ function setup(fetch, saved, capacitor = null, screen = null) {
       click() {}
     };
   }
-  const document = {getElementById(id) { return elements[id] ||= element(); }, createElement: element, body: elements.body = element()};
+  const documentElement = Object.assign(element(), {style: {setProperty(name, value) { this[name] = value; }}});
+  const document = {getElementById(id) { return elements[id] ||= element(); }, createElement: element, body: elements.body = element(), documentElement};
   const store = new Map(saved || []);
   const localStorage = {getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)};
   const watches = [], currents = [];
@@ -562,13 +563,36 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   badRoute.elements.destination.value = 'C';
   await badRoute.elements['find-route'].onclick();
   assert.match(badRoute.elements['route-status'].textContent, /no path found between these stations/);
-  assert.match(badRoute.elements['route-status'].textContent, /Try another station nearby, or make the route by hand below\.$/);
+  assert.match(badRoute.elements['route-status'].textContent, /Try another station nearby, or make the route by hand\.$/);
+  assert.equal(badRoute.elements['hand-open'].hidden, false);
   assert.equal(badRoute.elements['hand-card'].open, true);
   assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)', 'C (C)']);
   // A route by hand begun is left as it is.
   badRoute.elements['hand-list'].children[1].children[3].onclick();
   await badRoute.elements['find-route'].onclick();
   assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)']);
+  // Its button opens the route by hand on its page; made there and used, the route opens the main screen and the
+  // button goes. (Find route failing for another reason, the route files not loading, does not offer it.)
+  const noFiles = setup(async url => {
+    if (url === 'osm-station-routes.json' || url === 'edges.json') throw new Error('offline');
+    return stationFetcher([['A','A',28,77],['B','B',29,77],['C','C',30,77]])(url);
+  });
+  await flush();
+  noFiles.elements.origin.value = 'A';
+  noFiles.elements.destination.value = 'C';
+  await noFiles.elements['find-route'].onclick();
+  assert.match(noFiles.elements['route-status'].textContent, /^Could not make the route: /);
+  assert.doesNotMatch(noFiles.elements['route-status'].textContent, /no path found/);
+  assert.notEqual(noFiles.elements['hand-open'].hidden, false);
+  badRoute.elements['hand-open'].onclick();
+  assert.equal(badRoute.elements['page-mine'].hidden, false);
+  badRoute.elements['hand-station'].value = 'C';
+  badRoute.elements['hand-station'].oninput();
+  badRoute.elements['hand-station-options'].children[0].onclick();
+  badRoute.elements['hand-add'].onclick();
+  badRoute.context.document.getElementById('hand-name').value = '';   // a box the app has not touched yet
+  badRoute.elements['hand-use'].onclick();
+  assert.deepEqual([badRoute.elements['page-mine'].hidden, badRoute.elements['main-screen'].hidden, badRoute.elements['hand-open'].hidden], [true, false, true]);
 
   // The bundled data: the stations from the bug report route to each other, with no link of their own in the
   // OSM graph (the OSM-only station joins its nearest linked neighbour), and step station by station.
@@ -763,6 +787,41 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   towersOnly.context.speedTick();
   assert.equal(towersOnly.elements['speed-summary'].textContent, 'Speed: no record yet');
   assert.equal(towersOnly.elements.speed.textContent, '—');
+
+  // ---- Mail or goods train. A goods train counts as stopped only below 2.7 km/h, the speed it moves off at; a mail
+  // train as before (below 5 km/h, moving off at 2.7 km/h once it has stood still). The choice is kept on the phone.
+  const typedTrip = async (type, steps) => {
+    const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+    app.elements['train-' + type].onclick();
+    app.elements.start.onclick();
+    app.watches[0].success(fix(...steps[0]));
+    await flush();
+    glide(app, steps.slice(1));
+    return app;
+  };
+  // Crawling at 4 km/h by the station for 90 s: a mail train's halt, a goods train passing.
+  const byStation = [[27.995, 100000, 4], [27.999, 110000, 1.1], [27.9993, 140000, 1.1], [27.9996, 170000, 1.1], [28, 200000, 4],
+    [28.004, 210000, 8], [28.012, 220000, 10]];
+  assert.deepEqual(entriesOf(await typedTrip('mail', byStation)), [['halt', 'Test Station', 110000, 200000]]);
+  const goodsCrawl = await typedTrip('goods', byStation);
+  assert.deepEqual(entriesOf(goodsCrawl), [['pass', 'Test Station', 200000, null]]);
+  // At 2 km/h for 25 s, a goods train's halt.
+  assert.deepEqual(entriesOf(await typedTrip('goods', [[27.995, 100000, 4], [27.9999, 110000, 0.5], [27.9999, 130000, 0.5],
+    [28, 135000, 4], [28.01, 145000, 10]])), [['halt', 'Test Station', 110000, 135000]]);
+  // The choice shows by Start, is kept, and comes back when the app is opened again; anything else kept is mail.
+  assert.equal(goodsCrawl.store.get('safar-train'), 'goods');
+  assert.deepEqual([goodsCrawl.elements['train-mail'].className, goodsCrawl.elements['train-goods'].className], ['', 'on']);
+  assert.deepEqual([goodsCrawl.elements['train-mail'].ariaPressed, goodsCrawl.elements['train-goods'].ariaPressed], ['false', 'true']);
+  const goodsKept = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train', 'goods']]);
+  assert.deepEqual([goodsKept.elements['train-mail'].className, goodsKept.elements['train-goods'].className], ['', 'on']);
+  const unknownType = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train', 'freight']]);
+  assert.deepEqual([unknownType.elements['train-mail'].className, unknownType.elements['train-goods'].className], ['on', '']);
+  // Changed while tracking, it holds from the next fix: a mail train's crawl is a stop, which a goods train's 4 km/h
+  // then ends.
+  const switched = await typedTrip('mail', byStation.slice(0, 3));
+  switched.elements['train-goods'].onclick();
+  glide(switched, byStation.slice(3));
+  assert.deepEqual(entriesOf(switched), [['halt', 'Test Station', 110000, 170000]]);
 
   // Son Nagar Flyover Cabin (FOCS) is found by name and code, and a route down the Garhwa Road line passes it.
   assert.equal(firstOption('FOCS'), 'SON NAGAR FLYOVER CABIN (FOCS)');
@@ -2177,6 +2236,171 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     assert.equal(broken.elements['mine-list'].children.length, 0);
     assert.equal(broken.elements['my-routes'].children.length, 0);
   }
+
+  // ---- The menu (☰). Each of its pages takes the place of the screen it was opened from; Back returns to that screen,
+  // and a route put in use from a page opens the main screen.
+  const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));
+  await flush();
+  const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about'];
+  const screensHidden = app => ['route-screen', 'main-screen'].map(id => app.elements[id].hidden);
+  const pagesShown = app => PAGES.filter(page => app.elements['page-' + page].hidden === false);
+  assert.deepEqual(screensHidden(withMenu), [false, true]);
+  withMenu.elements['menu-open'].onclick();
+  assert.deepEqual([withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden], [false, false]);
+  withMenu.elements['menu-shade'].onclick();
+  assert.deepEqual([withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden], [true, true]);
+  for (const page of PAGES) {
+    withMenu.elements['menu-open'].onclick();
+    withMenu.elements['menu-' + page].onclick();
+    assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu), withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden],
+      [[page], [true, true], true, true], page);
+    withMenu.elements['back-' + page].onclick();
+    assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [false, true]], page);
+  }
+  withMenu.elements['mine-open'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [['mine'], [true, true]]);
+  for (const code of ['TST', 'NXT']) {
+    withMenu.elements['hand-station'].value = code;
+    withMenu.elements['hand-station'].oninput();
+    withMenu.elements['hand-station-options'].children[0].onclick();
+    withMenu.elements['hand-add'].onclick();
+  }
+  withMenu.context.document.getElementById('hand-name').value = '';   // a box the app has not touched yet
+  withMenu.elements['hand-use'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  withMenu.elements['menu-open'].onclick();
+  withMenu.elements['menu-about'].onclick();
+  withMenu.elements['back-about'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  // The phone's Back button (the Android side asks the page first): it closes the menu, then the page, and is
+  // otherwise the phone's own.
+  withMenu.elements['menu-open'].onclick();
+  assert.equal(withMenu.context.window.safarBack(), true);
+  assert.equal(withMenu.elements.menu.hidden, true);
+  withMenu.elements['menu-open'].onclick();
+  withMenu.elements['menu-theme'].onclick();
+  assert.equal(withMenu.context.window.safarBack(), true);
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  assert.equal(withMenu.context.window.safarBack(), false);
+  // The full-screen clock has no menu button.
+  assert.match(html, /body\.clockmode #menu-open\{display:none\}/);
+
+  // ---- Settings: the train (the same choice as by Start). Profile: a name, a mobile number and an email address, kept
+  // on this phone only.
+  const settings = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  settings.elements['set-goods'].onchange();
+  assert.deepEqual([settings.store.get('safar-train'), settings.elements['train-goods'].className, settings.elements['set-goods'].checked,
+    settings.elements['set-mail'].checked], ['goods', 'on', true, false]);
+  settings.elements['train-mail'].onclick();
+  assert.deepEqual([settings.elements['set-mail'].checked, settings.elements['set-goods'].checked], [true, false]);
+  const box = id => settings.context.document.getElementById(id);
+  box('profile-name').value = '  Asha   Verma ';
+  box('profile-mobile').value = '+91 98765 43210';
+  box('profile-email').value = 'asha@example.com';
+  box('profile-save').onclick();
+  const asha = {name: 'Asha Verma', mobile: '9876543210', email: 'asha@example.com'};
+  assert.deepEqual(JSON.parse(settings.store.get('safar-profile')), asha);
+  assert.equal(box('profile-status').textContent, 'Saved on this phone.');
+  assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => box(id).value), ['Asha Verma', '9876543210', 'asha@example.com']);
+  box('profile-mobile').value = '098765-43211';
+  box('profile-save').onclick();
+  assert.deepEqual([JSON.parse(settings.store.get('safar-profile')).mobile, box('profile-status').textContent], ['9876543211', 'Saved on this phone.']);
+  box('profile-mobile').value = '9876543210';
+  box('profile-save').onclick();
+  box('profile-mobile').value = '12345';
+  box('profile-save').onclick();
+  assert.equal(box('profile-status').textContent, 'The mobile number has 10 digits.');
+  box('profile-mobile').value = '';
+  box('profile-email').value = 'asha@example';
+  box('profile-save').onclick();
+  assert.equal(box('profile-status').textContent, 'The email address is not right.');
+  assert.deepEqual(JSON.parse(settings.store.get('safar-profile')), asha);
+  const keep = settings.context.localStorage.setItem;
+  settings.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  box('profile-email').value = 'asha@example.org';
+  box('profile-save').onclick();
+  assert.equal(box('profile-status').textContent, 'Not saved: the phone has no room for it.');
+  settings.context.localStorage.setItem = keep;
+  // Back when the app is opened again; anything else kept leaves the boxes empty.
+  const profileKept = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', JSON.stringify(asha)]]);
+  assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileKept.elements[id].value), ['Asha Verma', '9876543210', 'asha@example.com']);
+  for (const junk of ['{x', 'null', JSON.stringify({name: 7, mobile: null, email: ['x']})]) {
+    const profileBroken = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', junk]]);
+    assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileBroken.elements[id].value), ['', '', ''], junk);
+  }
+
+  // ---- Themes: twelve, each setting the page's colours (the clock keeps its own dark colours). Every pair of colours
+  // that text is shown in reads clearly (WCAG contrast 4.5 or more). The choice is kept and comes back.
+  const themed = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  const themeRows = () => themed.elements['theme-list'].children;
+  const rootStyle = themed.context.document.documentElement.style;
+  assert.deepEqual(themeRows().map(b => b.children[1].textContent), ['Night', 'Light', 'Black', 'Ocean', 'Forest', 'Maroon', 'Purple', 'Teal',
+    'Charcoal', 'Saffron', 'Sepia', 'High contrast']);
+  assert.deepEqual([themeRows()[0].className, themeRows()[0].ariaPressed, rootStyle['--bg']], ['theme on', 'true', '#0f172a']);
+  const luminance = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  for (let i = 0; i < 12; i++) {
+    themeRows()[i].onclick();
+    const v = name => rootStyle['--' + name];
+    assert.deepEqual(Object.keys(rootStyle).filter(k => k.startsWith('--')).sort(),
+      ['--accent', '--alt', '--bg', '--card', '--muted', '--on-accent', '--on-alt', '--raised', '--text'], i);
+    for (const [fore, back] of [['text', 'bg'], ['text', 'card'], ['muted', 'card'], ['on-accent', 'accent'], ['on-alt', 'alt'], ['on-alt', 'raised']])
+      assert.ok(contrast(v(fore), v(back)) >= 4.5, `${themeRows()[i].children[1].textContent}: ${fore} on ${back}`);
+    assert.deepEqual(themeRows().map(b => b.className), Array.from({length: 12}, (_, j) => (j === i ? 'theme on' : 'theme')));
+  }
+  themeRows()[1].onclick();
+  assert.deepEqual([rootStyle['--bg'], rootStyle['--text'], themed.store.get('safar-theme')], ['#f1f5f9', '#0f172a', 'light']);
+  assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'light']]).context.document.documentElement.style['--bg'], '#f1f5f9');
+  assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'nope']]).context.document.documentElement.style['--bg'], '#0f172a');
+  assert.match(html, /#clock-card\{background:#1e293b;color:#e2e8f0\}/);
+  // A box shows its edge on a light theme too (white boxes on white cards).
+  assert.match(html, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select\{border:1px solid var\(--muted\)\}/);
+  assert.match(html, /body\.clockmode::before\{[^}]*background:#0f172a\}/);
+
+  // ---- Update: the version installed, and a check made now; the Android side offers the download or the install as it
+  // does by itself, and says what it found.
+  let updateAnswer = {state: 'latest', installed: 100136, latest: 100136};
+  const updater = {
+    isNativePlatform: () => true,
+    registerPlugin: name => (name === 'SafarBuffer' ? {
+      drain: async () => ({fixes: []}), clear: async () => {},
+      appInfo: async () => ({versionName: '1.0.100136', versionCode: 100136}),
+      checkUpdate: async () => { if (updateAnswer instanceof Error) throw updateAnswer; return updateAnswer; }
+    } : null)
+  };
+  const updates = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), null, updater);
+  await flush();
+  assert.equal(updates.elements['update-version'].textContent, 'Installed: version 100136');
+  const checkSaid = async answer => {
+    updateAnswer = answer;
+    const checking = updates.elements['update-check'].onclick();
+    assert.equal(updates.elements['update-status'].textContent, 'Checking...');
+    await checking;
+    return updates.elements['update-status'].textContent;
+  };
+  assert.equal(await checkSaid({state: 'latest', installed: 100136, latest: 100136}), 'You have the latest version (100136).');
+  assert.equal(await checkSaid({state: 'newer', installed: 100136, latest: 100138}), 'Version 100138 is out: Android shows its download.');
+  assert.equal(await checkSaid({state: 'ready', installed: 100136, latest: 100138}), 'Version 100138 has downloaded: Android asks to install it.');
+  assert.equal(await checkSaid({state: 'running', installed: 100136, latest: 100138}), 'Version 100138 is downloading.');
+  assert.equal(await checkSaid({state: 'debug', installed: 100136, latest: 0}), 'This is a test build: it does not update itself.');
+  assert.equal(await checkSaid({state: 'failed', installed: 100136, latest: 0}), 'Could not check: is the phone online?');
+  assert.equal(await checkSaid(new Error('no network')), 'Could not check: is the phone online?');
+  // About: the app, its version and where its stations come from.
+  assert.equal(updates.elements['about-version'].textContent, 'Version 100136');
+  const aboutPage = html.slice(html.indexOf('id="page-about"'), html.indexOf('</section>', html.indexOf('id="page-about"')));
+  for (const words of [/Suffer Sathi/, /DataMeet \(CC0\)/, /OpenStreetMap contributors/, /stays on this phone/]) assert.match(aboutPage, words);
+  // In a browser there is no app to update.
+  const inBrowser = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  assert.equal(inBrowser.elements['update-version'].textContent, 'This is the web page, not the Android app.');
+  assert.equal(inBrowser.elements['about-version'].textContent, 'The web page');
+  await inBrowser.elements['update-check'].onclick();
+  assert.equal(inBrowser.elements['update-status'].textContent, 'Updates come with the Android app.');
 
   // ---- Everything the app shows is in English (its name, Suffer Sathi, aside): the page's text, placeholders and
   // labels, every message its script writes, and the native side's dialogs, toasts and notifications.
