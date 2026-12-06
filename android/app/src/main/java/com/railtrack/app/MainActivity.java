@@ -73,7 +73,7 @@ public class MainActivity extends BridgeActivity {
         backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                askPageBack("gesture");
+                askPageBack("callback");
             }
         };
         getOnBackPressedDispatcher().addCallback(this, backCallback);

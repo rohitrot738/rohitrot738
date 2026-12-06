@@ -853,6 +853,20 @@ async function main() {
   const backAtMain = await page.run(`return [document.getElementById('main-screen').hidden, ...['settings', 'profile', 'mine', 'theme', 'update', 'about']
     .map(name => document.getElementById('page-' + name).hidden)];`);
   check(backAtMain.join() === 'false,true,true,true,true,true,true', 'Back returns to the screen the page was opened from', backAtMain.join());
+  // Android 13 and later hand Back to the app through its back callback (Android 16 does it for every app made for
+  // it), older Android as a key: the emulator's Android 14 should do what most phones now do.
+  const backRoutes = quiet(() => adb('logcat', '-d', '-v', 'brief', '-s', 'SathiBack:V')).split('\n')
+    .filter(line => line.includes('asking the page'));
+  check(backRoutes.length === 2 && backRoutes.every(line => line.includes('Back (callback)')),
+    "Back reaches the app through Android's back callback", backRoutes.join(' | '));
+  // With nothing open, Back leaves the app as usual, and the app is still there when it is opened again.
+  shell('input keyevent 4');
+  await sleep(1500);
+  const leftOnBack = !inFront();
+  launch();
+  await sleep(1500);
+  const openedAgain = inFront() && await page.run(`return !document.getElementById('main-screen').hidden;`);
+  check(leftOnBack && openedAgain, 'with nothing open, Back leaves the app, which opens again where it was', JSON.stringify({leftOnBack, openedAgain}));
 
   await untilUntied('a second start of the app', 20000);
   page.close();
@@ -863,7 +877,7 @@ main().catch(error => {
 }).finally(() => {
   if (failures.length) {
     console.log('\n--- app log');
-    console.log(quiet(() => adb('logcat', '-d', '-t', '400', '-s', 'SathiTracking:V', 'SathiUpdate:V', 'Capacitor:V', 'Capacitor/Console:V', 'Capacitor/Plugin:V', 'AndroidRuntime:E', 'chromium:W')));
+    console.log(quiet(() => adb('logcat', '-d', '-t', '400', '-s', 'SathiTracking:V', 'SathiUpdate:V', 'SathiBack:V', 'Capacitor:V', 'Capacitor/Console:V', 'Capacitor/Plugin:V', 'AndroidRuntime:E', 'chromium:W')));
     console.log(`\n${failures.length} FAILED:`);
     for (const failure of failures) console.log(' - ' + failure);
     process.exit(1);
