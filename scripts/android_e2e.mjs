@@ -241,7 +241,7 @@ const CLOCK = `
   return {inner: [innerWidth, innerHeight], body: document.body.className, time: box('clock-time'), hm: box('clock-hm'),
     sec: box('clock-sec'), date: box('clock-date'), exit: box('clock-full'), next: box('clock-next'), log: box('clock-log'),
     nextText: document.getElementById('clock-next').textContent, logText: document.getElementById('clock-log').textContent,
-    dial, font, scale, metrics,
+    dial, font, scale, metrics, card: getComputedStyle(document.getElementById('clock-card')).backgroundColor,
     blank: (metrics.foot - metrics.digit) * parseFloat(font) / 100 * scale[1]};`;
 const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
@@ -254,6 +254,8 @@ async function clockCheck(page, label) {
   shot(`clock-${label}`);
   const [width, height] = clock.inner, long = Math.max(width, height);
   check(/clockmode/.test(clock.body), `${label}: the clock is full screen`);
+  // The clock lies over the whole screen and the speed dial under it: the clock must be see-through to show the dial.
+  check(clock.card === 'rgba(0, 0, 0, 0)', `${label}: the speed dial shows through the clock`, clock.card);
   check(height > before[1], `${label}: the phone's bars are hidden (the page grew taller)`, `${before[1]} -> ${height}`);
   // The time runs along the long side of the screen, edge to edge.
   const along = height > width ? [clock.time[1], clock.time[3]] : [clock.time[0], clock.time[2]];
@@ -809,6 +811,8 @@ async function main() {
   await sleep(500);
   const lightColour = await page.run(`return getComputedStyle(document.body).backgroundColor;`);
   check(lightColour === 'rgb(241, 245, 249)', 'a theme changes the colours of the app', lightColour);
+  const dialNumber = await page.run(`return getComputedStyle(document.getElementById('speed')).color;`);
+  check(dialNumber === 'rgb(226, 232, 240)', 'the speed dial keeps its light number on its dark face in a light theme', dialNumber);
   shot('theme-light');
   await page.run(`document.getElementById('theme-list').children[0].click();`);
   await tap(page, '#back-theme');
