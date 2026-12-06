@@ -2340,6 +2340,12 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'light']]).context.document.documentElement.style['--bg'], '#f1f5f9');
   assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'nope']]).context.document.documentElement.style['--bg'], '#0f172a');
   assert.match(html, /#clock-card\{background:#1e293b;color:#e2e8f0\}/);
+  // In the full-screen clock the card lies over the whole screen, the speed dial under it: there it is see-through, or
+  // its own background hides the dial (as in version 100141, whose card colour outranked the clock's 'transparent').
+  assert.match(html, /body\.clockmode #clock-card\{background:transparent\}/);
+  // The speed dial keeps its dark face in every theme, so its number keeps its own light colour: on a light theme the
+  // page's dark text vanished on it.
+  assert.match(html, /\.speedo\{[^}]*color:#e2e8f0/);
   // A box shows its edge on a light theme too (white boxes on white cards).
   assert.match(html, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select\{border:1px solid var\(--muted\)\}/);
   assert.match(html, /body\.clockmode::before\{[^}]*background:#0f172a\}/);

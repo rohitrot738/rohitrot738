@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Suffer Sathi</title>
 <style>
-/* The theme's colours (see THEMES); these are the night theme's. The clock keeps its own dark colours. */
+/* The theme's colours (see THEMES); these are the night theme's. The clock and the speed dial keep their own dark
+   colours. */
 :root{--bg:#0f172a;--card:#1e293b;--raised:#334155;--alt:#475569;--on-alt:#ffffff;--text:#e2e8f0;--muted:#94a3b8;--accent:#2563eb;--on-accent:#ffffff}
 body{font-family:system-ui,sans-serif;margin:0;background:var(--bg);color:var(--text)}
 header{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 4px;background:var(--card);font-weight:700}
@@ -54,7 +55,7 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 #speed-notes div{margin-top:6px}
 main{padding-bottom:120px}
 .speedo{position:fixed;right:14px;bottom:14px;z-index:5;width:92px;height:92px;border-radius:50%;box-sizing:border-box;
-border:4px solid #2563eb;background:rgba(15,23,42,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;
+border:4px solid #2563eb;background:rgba(15,23,42,.94);color:#e2e8f0;display:flex;flex-direction:column;align-items:center;justify-content:center;
 box-shadow:0 4px 14px rgba(0,0,0,.5)}
 .speedo b{font-size:32px;line-height:1}.speedo span{font-size:12px;color:#cbd5e1;margin-top:2px}
 .clock{text-align:center;position:relative}
@@ -84,6 +85,8 @@ body.clockmode::before{content:"";position:fixed;top:-100px;right:-100px;bottom:
 body.clockmode .clock{position:fixed;top:0;right:0;bottom:0;left:0;z-index:10;margin:0;border-radius:0;background:transparent;
 box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;padding:14px 16px;pointer-events:none}
 body.clockmode .clock>*{pointer-events:auto}
+/* The card's own colour, kept in every theme, outranks the 'transparent' above: over the whole screen it hid the dial. */
+body.clockmode #clock-card{background:transparent}
 body.clockmode.turned .clock{right:auto;bottom:auto;top:50%;left:50%;transform:translate(-50%,-50%) rotate(90deg)}
 body.clockmode #clock-time{position:absolute;z-index:1;display:flex;align-items:baseline;line-height:1;margin:0;white-space:nowrap;transform-origin:left top}
 body.clockmode #clock-sec{font-size:.34em;margin:0 0 0 .08em}
@@ -287,7 +290,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 <section class="page" id="page-theme" hidden>
 <div class="page-bar"><button id="back-theme" class="alt" type="button">← Back</button><b>Theme</b></div>
 <div class="card">
-  <div class="small">The colours of the app; the clock keeps its own.</div>
+  <div class="small">The colours of the app; the clock and the speed dial keep their own.</div>
   <div id="theme-list"></div>
 </div>
 </section>
@@ -355,8 +358,8 @@ function renderTrainType() {
   }
 }
 
-// Colour themes: each sets the page's colours through CSS variables; the clock keeps its own dark colours. Every
-// pair that text is shown in reads clearly (contrast 4.5 or more).
+// Colour themes: each sets the page's colours through CSS variables; the clock and the speed dial keep their own dark
+// colours. Every pair that text is shown in reads clearly (contrast 4.5 or more).
 const THEME_KEY = 'safar-theme';
 const THEMES = [
   ['night', 'Night', '#0f172a #1e293b #334155 #475569 #ffffff #e2e8f0 #94a3b8 #2563eb #ffffff'],
