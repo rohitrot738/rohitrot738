@@ -757,36 +757,18 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['60', '29']);
   assert.deepEqual(fastPast.context.logCsv().split('\n').slice(1).map(row => row.split(',').pop()), ['29', '60']);
 
-  // ---- A fix without a speed of its own comes from Wi-Fi or mobile towers, often hundreds of metres off. Its speed is
-  // not worked out from the jump to it: near Gaya a train that stood showed up to 170 km/h, and its stops were cut
-  // short. While the GPS gives fixes, such a fix is left out; without GPS, it gives the place with the speed unknown.
-  const tower = (app, lat, t) => app.watches[0].success(fix(lat, t, null, 200));
-  const towers = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.985, 70000, 15], [27.99, 80000, 10], [27.995, 90000, 0]]);
-  for (let t = 100000; t <= 220000; t += 10000) {
-    glide(towers, [[27.995, t, 0]]);
-    tower(towers, 27.9923, t + 500);   // 300 m off, half a second later
-  }
-  assert.equal(towers.elements.speed.textContent, '0');
-  assert.match(towers.elements.status.textContent, /^Location found \(±10 m\)/);
-  assert.match(towers.elements['live-stop'].textContent, /^Stopped now: On the way \(0\.56 km from Test Station\) — since /);
-  glide(towers, [[27.997, 230000, 8], [28, 240000, 10], [28.01, 250000, 15]]);
-  assert.deepEqual(entriesOf(towers), [['halt', 'On the way (0.56 km from Test Station)', 90000, 230000], ['pass', 'Test Station', 240000, null]]);
-  towers.context.speedTick();
-  assert.match(towers.elements['speed-summary'].textContent, /^Speed: top 54 km\/h/);
-  // Once the GPS has been quiet for 30 seconds, a tower fix is taken: for the place, with no speed on the dial.
-  tower(towers, 28.02, 270000);
-  assert.match(towers.elements.status.textContent, /^Location found \(±10 m\)/);
-  tower(towers, 28.03, 290000);
-  assert.match(towers.elements.status.textContent, /^Location found \(±200 m\)/);
-  assert.equal(towers.elements.speed.textContent, '—');
-  // Tower fixes only: the station is passed, with no speed, and none is recorded.
-  const towersOnly = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.99, 100000, null], [27.995, 110000, null], [28, 120000, null],
-    [28.005, 130000, null], [28.012, 140000, null]]);
-  assert.deepEqual(entriesOf(towersOnly), [['pass', 'Test Station', 120000, null]]);
-  assert.equal(JSON.parse(towersOnly.store.get('trainlog'))[0].kmh, undefined);
-  towersOnly.context.speedTick();
-  assert.equal(towersOnly.elements['speed-summary'].textContent, 'Speed: no record yet');
-  assert.equal(towersOnly.elements.speed.textContent, '—');
+  // ---- A fix without a speed of its own (from Wi-Fi or mobile towers, or a phone that gives none): its speed is worked
+  // out from the distance from the fix before it, shown on the dial and recorded, as up to version 100134. (Version
+  // 100136 took the GPS receiver's reading only and left such fixes out while the GPS gave fixes: the speed came late.)
+  const worked = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.98, 100000, null], [27.982, 110000, null], [27.984, 120000, null]]);
+  assert.equal(worked.elements.speed.textContent, '80');            // 222 m in 10 s
+  worked.context.speedTick();
+  assert.match(worked.elements['speed-summary'].textContent, /^Speed: top 80 km\/h/);
+  // Right after a GPS fix, a fix without a speed is taken too: for the place and the speed.
+  glide(worked, [[27.986, 130000, 22.2]]);
+  worked.watches[0].success(fix(27.9865, 135000, null, 50));
+  assert.match(worked.elements.status.textContent, /^Location found \(±50 m\)/);
+  assert.equal(worked.elements.speed.textContent, '40');            // 56 m in 5 s
 
   // ---- Mail or goods train. A goods train counts as stopped only below 2.7 km/h, the speed it moves off at; a mail
   // train as before (below 5 km/h, moving off at 2.7 km/h once it has stood still). The choice is kept on the phone.
