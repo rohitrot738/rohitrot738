@@ -1,3 +1,6 @@
+// The tests run on Indian time, as the phone of the app's user does: times the app writes in the phone's own time are
+// then told apart from UTC ones.
+process.env.TZ = 'Asia/Kolkata';
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
@@ -170,8 +173,8 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.match(savedFiles[0].name, /^train-log-\d{4}-\d{2}-\d{2}-\d{4}\.csv$/);
   assert.equal(savedFiles[0].mimeType, 'text/csv');
   assert.equal(savedFiles[0].text, 'station,station_id,source,type,arrival,departure,speed_kmh,top_kmh\n'
-    + '"Native Station","NAT","DataMeet + project fallback",pass,2026-11-13T05:00:00.000Z,,,\n'
-    + '"Halt ""Two""","HTW","OpenStreetMap",halt,2026-11-13T05:10:00.000Z,2026-11-13T05:12:00.000Z,,');
+    + '"Native Station","NAT","DataMeet + project fallback",pass,2026-11-13 10:30:00,,,\n'
+    + '"Halt ""Two""","HTW","OpenStreetMap",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,');
   assert.equal(csvApp.elements['csv-status'].hidden, false);
   assert.equal(csvApp.elements['csv-status'].textContent, `Saved to Download: ${savedFiles[0].name}`);
   // Older Android: the share menu, to send it on or keep it.
@@ -222,7 +225,7 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   const speedyFiles = [];
   speedy.context.window.Capacitor = nativeFiles(options => { speedyFiles.push(options); return {saved: true, name: options.name}; });
   await speedy.elements.csv.onclick();
-  assert.equal(speedyFiles[0].text.split('\n')[1], `"Test Station","TST","${passedAt.source}",pass,${new Date(118000).toISOString()},,72,63`);
+  assert.equal(speedyFiles[0].text.split('\n')[1], `"Test Station","TST","${passedAt.source}",pass,1970-01-01 05:31:58,,72,63`);
   // A record and a log kept from before: the top speed (as 10-second averages) and the average while running, in
   // one line; opened, a graph of the journey's speed with the stations on it, when and between which stations the
   // top speed was, and how long the train ran and stood. Here: 5 min standing, 30 min at 100 km/h, 1 min at 120,
