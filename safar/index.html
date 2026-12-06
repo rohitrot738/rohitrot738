@@ -152,6 +152,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <button id="menu-settings" type="button">⚙️ Settings</button>
   <button id="menu-profile" type="button">👤 Profile</button>
   <button id="menu-mine" type="button">🚉 My stations and routes</button>
+  <button id="menu-places" type="button">📍 Station locations</button>
   <button id="menu-theme" type="button">🎨 Theme</button>
   <button id="menu-update" type="button">⬆️ Update</button>
   <button id="menu-about" type="button">ℹ️ About</button>
@@ -286,6 +287,23 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <div id="my-routes-title" hidden><b>My routes</b></div>
   <ul id="my-routes"></ul>
 </details>
+</section>
+<section class="page" id="page-places" hidden>
+<div class="page-bar"><button id="back-places" class="alt" type="button">← Back</button><b>Station locations</b></div>
+<div class="card">
+  <div class="small">A station the list has at an old place can be put where it really is: halts, passes and the next station then go by that place. Changes are kept on this phone, also when a new station list comes.</div>
+  <label for="places-station">Station</label><br>
+  <input id="places-station" autocomplete="off" placeholder="Type a name or code, then pick it from the list">
+  <div class="suggest" id="places-station-options"></div>
+  <div id="places-chosen" class="small"></div>
+  <label for="places-place">Location</label><br>
+  <input id="places-place" autocomplete="off" placeholder="25.5489, 84.6626 or a Google Maps link">
+  <button id="places-here" class="alt" type="button">Use my location</button><br>
+  <button id="places-save" type="button">Save location</button><button id="places-back" class="alt" type="button" hidden>Back to the list's location</button>
+  <div id="places-status" class="small"></div>
+  <div id="places-title" hidden><b>Changed by you</b></div>
+  <ul id="places-list"></ul>
+</div>
 </section>
 <section class="page" id="page-theme" hidden>
 <div class="page-bar"><button id="back-theme" class="alt" type="button">← Back</button><b>Theme</b></div>
@@ -510,7 +528,7 @@ function dataStatus(text, problem = false) { const el = $('data-status'); el.tex
 // route, saved or just found, or a journey that was going on when the app was opened again.
 // The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
 // screen shown meanwhile (a route put in use from a page) closes the page.
-const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about'];
+const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'update', 'about'];
 let screenNow = 'route';
 function showScreen(name) {
   screenNow = name;
@@ -606,15 +624,16 @@ function searchStations(text, limit = 40) {
   return found.slice(0, limit).map(item => item[1]);
 }
 
-// "changed" is called whenever what is in the box is changed by hand.
-function stationSuggestions(inputId, listId, changed) {
+// "changed" is called whenever what is in the box is changed by hand, "chosen" with the station picked from the list
+// (a box with it is not one of the route's).
+function stationSuggestions(inputId, listId, changed, chosen) {
   const input = $(inputId);
   // Keeps the box and its list above the keyboard.
   input.onfocus = () => input.scrollIntoView?.({block: 'start', behavior: 'smooth'});
   input.oninput = () => {
     if (input.dataset) delete input.dataset.stationId;
     changed?.();
-    if (route && tracking) $('route-status').textContent = `Chosen route: ${route[0].name} to ${route[route.length - 1].name}. To change it, press Stop, then Find route.`;
+    if (route && tracking && !chosen) $('route-status').textContent = `Chosen route: ${route[0].name} to ${route[route.length - 1].name}. To change it, press Stop, then Find route.`;
     const text = input.value.trim().toUpperCase();
     const list = $(listId);
     list.replaceChildren();
@@ -629,6 +648,7 @@ function stationSuggestions(inputId, listId, changed) {
         input.value = stationLabel(s);
         if (input.dataset) input.dataset.stationId = s.id;
         list.replaceChildren();
+        chosen?.(s);
       };
       list.append(option);
     }
@@ -1108,6 +1128,48 @@ function refreshStations() {
   renderHand();
 }
 
+// The Station locations page. The station chosen there is kept by its id: a change makes the station objects anew.
+let placeStation = null;
+const coordsOf = p => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+function placeText(s) {
+  if (s.source === MY_SOURCE) return `${stationLabel(s)} — added by you: ${coordsOf(s)}.`;
+  return `${stationLabel(s)} — from ${s.source === 'OpenStreetMap' ? 'OpenStreetMap' : 'DataMeet'}. The list's location: ${coordsOf(listPlace(s) || s)}.` +
+    (places[s.id] ? ` Your location: ${coordsOf(s)}.` : '');
+}
+function renderPlaces() {
+  const s = stations.find(other => other.id === placeStation), changed = stations.filter(other => places[other.id]);
+  $('places-chosen').textContent = s ? placeText(s) : '';
+  $('places-back').hidden = !(s && places[s.id]);
+  $('places-title').hidden = !changed.length;
+  $('places-list').replaceChildren(...changed.map(other => {
+    const li = document.createElement('li'), text = document.createElement('span');
+    text.textContent = `${stationLabel(other)} · ${coordsOf(other)}`;
+    li.append(text, smallButton("Back to the list's location", () => placeBack(other)));
+    return li;
+  }));
+}
+function choosePlace(s) {
+  placeStation = s.id;
+  $('places-status').textContent = '';
+  renderPlaces();
+}
+function savePlace() {
+  const say = text => { $('places-status').textContent = text; };
+  const s = stations.find(other => other.id === placeStation);
+  if (!s) { say('Choose a station from the list first.'); return; }
+  const place = readPlace($('places-place').value);
+  if (!place) { say('The location is not clear: paste two numbers (25.5489, 84.6626) or a Google Maps link.'); return; }
+  if (!setPlace(s, place)) { say('Not saved: the phone has no room for it.'); return; }
+  $('places-place').value = '';
+  say(`${stationLabel(s)} is now at ${coordsOf(place)}.`);
+  renderPlaces();
+}
+function placeBack(s) {
+  if (!setPlace(s, null)) { $('places-status').textContent = 'Not saved: the phone has no room for it.'; return; }
+  $('places-status').textContent = `${stationLabel(s)} is back at the list's location.`;
+  renderPlaces();
+}
+
 function readMyRoutes() {
   return readSaved(MY_ROUTES_KEY)
     .filter(r => r && typeof r.name === 'string' && r.name.trim() && Array.isArray(r.ids) && r.ids.length >= 2 && r.ids.every(id => typeof id === 'string'))
@@ -1240,21 +1302,21 @@ function deleteMine(s) {
   if (replaceMine(myStations.filter(other => other !== s))) say(`${stationLabel(s)} deleted.`);
 }
 
-// The phone's position into the Location box, to be checked before Save.
-function useMyPlace() {
-  const say = text => { $('mine-status').textContent = text; };
+// The phone's position into a Location box, to be checked before it is saved; "next" says what to do then.
+function fillHere(boxId, say, next) {
   const geo = navigator.geolocation;
   if (!geo) { say('This phone gives no location here. Paste the location instead.'); return; }
   say('Finding your location...');
   geo.getCurrentPosition(p => {
     const {latitude: lat, longitude: lon, accuracy} = p.coords, within = Math.round(accuracy);
-    $('mine-place').value = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    $(boxId).value = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
     say(accuracy > PLACE_ACCURACY
       ? `Your location (±${within} m) is in the Location box, but it may be off by that much. Wait under the open sky and tap Use my location again, or paste the location.`
-      : `Your location (±${within} m) is in the Location box. Type the name, then tap Save station.`);
+      : `Your location (±${within} m) is in the Location box. ${next}`);
   }, () => say('Your location was not found. Turn on the GPS and allow location for the app, or paste the location.'),
   {enableHighAccuracy: true, timeout: 30000, maximumAge: 0});
 }
+function useMyPlace() { fillHere('mine-place', text => { $('mine-status').textContent = text; }, 'Type the name, then tap Save station.'); }
 
 // The route by hand: its stations in order, each with ↑ ↓ ✕.
 function renderHand() {
@@ -2326,6 +2388,11 @@ for (const page of PAGES) {
   $('menu-' + page).onclick = () => openPage(page);
   $('back-' + page).onclick = closePage;
 }
+$('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+stationSuggestions('places-station', 'places-station-options', () => { placeStation = null; renderPlaces(); }, choosePlace);
+$('places-here').onclick = () => fillHere('places-place', text => { $('places-status').textContent = text; }, 'Tap Save location.');
+$('places-save').onclick = savePlace;
+$('places-back').onclick = () => { const s = stations.find(other => other.id === placeStation); if (s) placeBack(s); };
 $('mine-open').onclick = () => openPage('mine');
 $('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); };
 $('set-mail').onchange = () => setTrainType('mail');
