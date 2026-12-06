@@ -16,6 +16,8 @@ body.clockmode #menu-open{display:none}
 #menu-shade[hidden],#menu[hidden]{display:none}
 .page-bar{display:flex;align-items:center;gap:12px;margin:8px 0 4px}
 .page-bar button{margin:0}
+.choice{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
+.choice input{width:auto;margin:3px 0 0}
 main{padding:12px 16px;max-width:600px;margin:auto}
 select,button,input{font-size:16px;padding:10px;border-radius:8px;border:0;margin:4px 4px 4px 0}
 input{width:100%;max-width:100%;box-sizing:border-box}
@@ -193,11 +195,6 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <div class="small" id="route-note" hidden></div>
 </details>
 <div>
-  <select id="mode">
-    <option value="auto">Auto (GPS, lower accuracy when needed)</option>
-    <option value="gps">GPS (high accuracy)</option>
-    <option value="network">Low accuracy / network location</option>
-  </select>
   <span id="train-type" role="group" aria-label="Train"><button id="train-mail" type="button">Mail</button><button id="train-goods" type="button">Goods</button></span>
   <button id="start">Start</button>
   <button id="stop" class="alt">Stop</button>
@@ -217,9 +214,33 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 </section>
 <section class="page" id="page-settings" hidden>
 <div class="page-bar"><button id="back-settings" class="alt" type="button">← Back</button><b>Settings</b></div>
+<div class="card">
+  <b>Train</b>
+  <label class="choice"><input type="radio" name="train" id="set-mail"> Mail: stopped below 5 km/h; moving again at 2.7 km/h once it has stood still</label>
+  <label class="choice"><input type="radio" name="train" id="set-goods"> Goods: stopped below 2.7 km/h, moving at 2.7 km/h</label>
+  <div class="small">The same choice is by Start on the main screen. A stop of 15 seconds or more is a halt for both.</div>
+</div>
+<div class="card">
+  <label for="mode"><b>Location</b></label><br>
+  <select id="mode">
+    <option value="auto">Auto (GPS, lower accuracy when needed)</option>
+    <option value="gps">GPS (high accuracy)</option>
+    <option value="network">Low accuracy / network location</option>
+  </select>
+</div>
 </section>
 <section class="page" id="page-profile" hidden>
 <div class="page-bar"><button id="back-profile" class="alt" type="button">← Back</button><b>Profile</b></div>
+<div class="card">
+  <label for="profile-name">Name</label><br>
+  <input id="profile-name" autocomplete="name">
+  <label for="profile-mobile">Mobile number</label><br>
+  <input id="profile-mobile" type="tel" inputmode="tel" autocomplete="tel">
+  <label for="profile-email">Email</label><br>
+  <input id="profile-email" type="email" autocomplete="email">
+  <button id="profile-save" type="button">Save</button>
+  <div id="profile-status" class="small">Kept on this phone only: it is not sent anywhere, nor put in the CSV.</div>
+</div>
 </section>
 <section class="page" id="page-mine" hidden>
 <div class="page-bar"><button id="back-mine" class="alt" type="button">← Back</button><b>My stations and routes</b></div>
@@ -306,7 +327,39 @@ function renderTrainType() {
     const on = type === trainType;
     $('train-' + type).className = on ? 'on' : '';
     $('train-' + type).ariaPressed = String(on);
+    $('set-' + type).checked = on;
   }
+}
+
+// The profile: a name, a mobile number and an email address, kept on this phone only (not sent, not in the CSV).
+const PROFILE_KEY = 'safar-profile';
+function readProfile() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'), text = v => (typeof v === 'string' ? v : '');
+    return {name: text(kept?.name), mobile: text(kept?.mobile), email: text(kept?.email)};
+  } catch (e) { return {name: '', mobile: '', email: ''}; }
+}
+function showProfile() {
+  const kept = readProfile();
+  $('profile-name').value = kept.name;
+  $('profile-mobile').value = kept.mobile;
+  $('profile-email').value = kept.email;
+}
+function saveProfile() {
+  const say = text => { $('profile-status').textContent = text; };
+  const name = $('profile-name').value.trim().replace(/\s+/g, ' '), email = $('profile-email').value.trim();
+  // An Indian mobile number, written with +91 or a 0 before it, spaces or dashes, kept as its 10 digits.
+  let mobile = $('profile-mobile').value.replace(/[\s-]/g, '');
+  if (mobile.startsWith('+91')) mobile = mobile.slice(3);
+  else if (/^0\d{10}$/.test(mobile)) mobile = mobile.slice(1);
+  if (mobile && !/^\d{10}$/.test(mobile)) { say('The mobile number has 10 digits.'); return; }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say('The email address is not right.'); return; }
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify({name, mobile, email})); }
+  catch (e) { say('Not saved: the phone has no room for it.'); return; }
+  $('profile-name').value = name;
+  $('profile-mobile').value = mobile;
+  $('profile-email').value = email;
+  say('Saved on this phone.');
 }
 const KEY = 'trainlog';
 let stations = [], watchId = null, nativeWatcher = null, last = null, state = {};
@@ -2107,6 +2160,10 @@ for (const page of PAGES) {
 }
 $('mine-open').onclick = () => openPage('mine');
 $('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); };
+$('set-mail').onchange = () => setTrainType('mail');
+$('set-goods').onchange = () => setTrainType('goods');
+$('profile-save').onclick = saveProfile;
+showProfile();
 $('train-mail').onclick = () => setTrainType('mail');
 $('train-goods').onclick = () => setTrainType('goods');
 renderTrainType();

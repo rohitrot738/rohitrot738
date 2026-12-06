@@ -2263,6 +2263,47 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   // The full-screen clock has no menu button.
   assert.match(html, /body\.clockmode #menu-open\{display:none\}/);
 
+  // ---- Settings: the train (the same choice as by Start). Profile: a name, a mobile number and an email address, kept
+  // on this phone only.
+  const settings = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  settings.elements['set-goods'].onchange();
+  assert.deepEqual([settings.store.get('safar-train'), settings.elements['train-goods'].className, settings.elements['set-goods'].checked,
+    settings.elements['set-mail'].checked], ['goods', 'on', true, false]);
+  settings.elements['train-mail'].onclick();
+  assert.deepEqual([settings.elements['set-mail'].checked, settings.elements['set-goods'].checked], [true, false]);
+  const box = id => settings.context.document.getElementById(id);
+  box('profile-name').value = '  Asha   Verma ';
+  box('profile-mobile').value = '+91 98765 43210';
+  box('profile-email').value = 'asha@example.com';
+  box('profile-save').onclick();
+  const asha = {name: 'Asha Verma', mobile: '9876543210', email: 'asha@example.com'};
+  assert.deepEqual(JSON.parse(settings.store.get('safar-profile')), asha);
+  assert.equal(box('profile-status').textContent, 'Saved on this phone.');
+  assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => box(id).value), ['Asha Verma', '9876543210', 'asha@example.com']);
+  box('profile-mobile').value = '098765-43210';
+  box('profile-save').onclick();
+  assert.equal(JSON.parse(settings.store.get('safar-profile')).mobile, '9876543210');
+  box('profile-mobile').value = '12345';
+  box('profile-save').onclick();
+  assert.equal(box('profile-status').textContent, 'The mobile number has 10 digits.');
+  box('profile-mobile').value = '';
+  box('profile-email').value = 'asha@example';
+  box('profile-save').onclick();
+  assert.equal(box('profile-status').textContent, 'The email address is not right.');
+  assert.deepEqual(JSON.parse(settings.store.get('safar-profile')), asha);
+  const keep = settings.context.localStorage.setItem;
+  settings.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  box('profile-email').value = 'asha@example.org';
+  box('profile-save').onclick();
+  assert.equal(box('profile-status').textContent, 'Not saved: the phone has no room for it.');
+  settings.context.localStorage.setItem = keep;
+  // Back when the app is opened again; anything else kept leaves the boxes empty.
+  const profileKept = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', JSON.stringify(asha)]]);
+  assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileKept.elements[id].value), ['Asha Verma', '9876543210', 'asha@example.com']);
+  const profileBroken = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-profile', '{x']]);
+  assert.deepEqual(['profile-name', 'profile-mobile', 'profile-email'].map(id => profileBroken.elements[id].value), ['', '', '']);
+
   // ---- Everything the app shows is in English (its name, Suffer Sathi, aside): the page's text, placeholders and
   // labels, every message its script writes, and the native side's dialogs, toasts and notifications.
   const HINGLISH = new RegExp('\\b(' + ['karein', 'karo', 'kare', 'karke', 'karne', 'karna', 'kar', 'kiya', 'kiye', 'nahi',
