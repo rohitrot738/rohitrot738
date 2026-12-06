@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
@@ -40,7 +41,9 @@ public class MainActivity extends BridgeActivity {
     private static final long CHECK_EVERY_MS = 10 * 60 * 1000L;
     private static WeakReference<MainActivity> visible = new WeakReference<>(null);
 
+    private static final String BACK_TAG = "SathiBack";
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
+    private OnBackPressedCallback backCallback;
     private AlertDialog updateDialog;
     private volatile long lastCheck;
     /** The version the user put off; it is not offered again until the app is restarted or a notification is tapped. */
@@ -65,20 +68,15 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafarFilesPlugin.class);
         super.onCreate(savedInstanceState);
         // The phone's Back closes the page's menu or one of its pages first (the page says whether it did one);
-        // otherwise it does what it always does.
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        // otherwise it does what it always does. As a gesture it comes through the dispatcher; as a key, see
+        // dispatchKeyEvent.
+        backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                WebView webView = getBridge() == null ? null : getBridge().getWebView();
-                if (webView == null) {
-                    passBack(this);
-                    return;
-                }
-                webView.evaluateJavascript("window.safarBack ? window.safarBack() === true : false", result -> {
-                    if (!"true".equals(result)) passBack(this);
-                });
+                askPageBack("gesture");
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
         LocalBroadcastManager.getInstance(this).registerReceiver(fixReceiver, new IntentFilter(FIX_BROADCAST));
         keepPageAlive();
         JobScheduler scheduler = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
@@ -166,11 +164,36 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
     }
 
+    /**
+     * The Back key goes to the focused view first, the page's WebView, and does not reach the dispatcher above: it is
+     * taken here, before the views.
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) askPageBack("key");
+        return true;
+    }
+
+    /** Asks the page to close its menu or a page; when it had none open, Back does what it always does. */
+    private void askPageBack(String how) {
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        Log.d(BACK_TAG, "Back (" + how + "): asking the page");
+        if (webView == null) {
+            passBack();
+            return;
+        }
+        webView.evaluateJavascript("window.safarBack ? window.safarBack() === true : false", result -> {
+            Log.d(BACK_TAG, "Back: the page answered " + result);
+            if (!"true".equals(result)) passBack();
+        });
+    }
+
     /** Back as the phone does it without this app's own handling. */
-    private void passBack(OnBackPressedCallback callback) {
-        callback.setEnabled(false);
+    private void passBack() {
+        backCallback.setEnabled(false);
         getOnBackPressedDispatcher().onBackPressed();
-        callback.setEnabled(true);
+        backCallback.setEnabled(true);
     }
 
     @Override
