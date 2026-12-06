@@ -562,13 +562,25 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   badRoute.elements.destination.value = 'C';
   await badRoute.elements['find-route'].onclick();
   assert.match(badRoute.elements['route-status'].textContent, /no path found between these stations/);
-  assert.match(badRoute.elements['route-status'].textContent, /Try another station nearby, or make the route by hand below\.$/);
+  assert.match(badRoute.elements['route-status'].textContent, /Try another station nearby, or make the route by hand\.$/);
+  assert.equal(badRoute.elements['hand-open'].hidden, false);
   assert.equal(badRoute.elements['hand-card'].open, true);
   assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)', 'C (C)']);
   // A route by hand begun is left as it is.
   badRoute.elements['hand-list'].children[1].children[3].onclick();
   await badRoute.elements['find-route'].onclick();
   assert.deepEqual(badRoute.elements['hand-list'].children.map(li => li.children[0].textContent), ['A (A)']);
+  // Its button opens the route by hand on its page; made there and used, the route opens the main screen and the
+  // button goes.
+  badRoute.elements['hand-open'].onclick();
+  assert.equal(badRoute.elements['page-mine'].hidden, false);
+  badRoute.elements['hand-station'].value = 'C';
+  badRoute.elements['hand-station'].oninput();
+  badRoute.elements['hand-station-options'].children[0].onclick();
+  badRoute.elements['hand-add'].onclick();
+  badRoute.context.document.getElementById('hand-name').value = '';   // a box the app has not touched yet
+  badRoute.elements['hand-use'].onclick();
+  assert.deepEqual([badRoute.elements['page-mine'].hidden, badRoute.elements['main-screen'].hidden, badRoute.elements['hand-open'].hidden], [true, false, true]);
 
   // The bundled data: the stations from the bug report route to each other, with no link of their own in the
   // OSM graph (the OSM-only station joins its nearest linked neighbour), and step station by station.
@@ -2212,6 +2224,44 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     assert.equal(broken.elements['mine-list'].children.length, 0);
     assert.equal(broken.elements['my-routes'].children.length, 0);
   }
+
+  // ---- The menu (☰). Each of its pages takes the place of the screen it was opened from; Back returns to that screen,
+  // and a route put in use from a page opens the main screen.
+  const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));
+  await flush();
+  const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about'];
+  const screensHidden = app => ['route-screen', 'main-screen'].map(id => app.elements[id].hidden);
+  const pagesShown = app => PAGES.filter(page => app.elements['page-' + page].hidden === false);
+  assert.deepEqual(screensHidden(withMenu), [false, true]);
+  withMenu.elements['menu-open'].onclick();
+  assert.deepEqual([withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden], [false, false]);
+  withMenu.elements['menu-shade'].onclick();
+  assert.deepEqual([withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden], [true, true]);
+  for (const page of PAGES) {
+    withMenu.elements['menu-open'].onclick();
+    withMenu.elements['menu-' + page].onclick();
+    assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu), withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden],
+      [[page], [true, true], true, true], page);
+    withMenu.elements['back-' + page].onclick();
+    assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [false, true]], page);
+  }
+  withMenu.elements['mine-open'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [['mine'], [true, true]]);
+  for (const code of ['TST', 'NXT']) {
+    withMenu.elements['hand-station'].value = code;
+    withMenu.elements['hand-station'].oninput();
+    withMenu.elements['hand-station-options'].children[0].onclick();
+    withMenu.elements['hand-add'].onclick();
+  }
+  withMenu.context.document.getElementById('hand-name').value = '';   // a box the app has not touched yet
+  withMenu.elements['hand-use'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  withMenu.elements['menu-open'].onclick();
+  withMenu.elements['menu-about'].onclick();
+  withMenu.elements['back-about'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  // The full-screen clock has no menu button.
+  assert.match(html, /body\.clockmode #menu-open\{display:none\}/);
 
   // ---- Everything the app shows is in English (its name, Suffer Sathi, aside): the page's text, placeholders and
   // labels, every message its script writes, and the native side's dialogs, toasts and notifications.

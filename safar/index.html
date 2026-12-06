@@ -6,7 +6,16 @@
 <title>Suffer Sathi</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
-header{padding:12px 16px;background:#1e293b;font-weight:700}
+header{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 4px;background:#1e293b;font-weight:700}
+#menu-open{margin:0;padding:8px 12px;background:transparent;color:inherit;font-size:22px;line-height:1}
+body.clockmode #menu-open{display:none}
+#menu-shade{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:rgba(0,0,0,.5)}
+#menu{position:fixed;top:0;bottom:0;left:0;z-index:21;width:min(80vw,300px);box-sizing:border-box;padding:12px 8px;overflow-y:auto;
+  background:#1e293b;box-shadow:4px 0 16px rgba(0,0,0,.5)}
+#menu button{display:block;width:100%;margin:2px 0;padding:14px 12px;text-align:left;font-size:17px;background:transparent;color:#e2e8f0}
+#menu-shade[hidden],#menu[hidden]{display:none}
+.page-bar{display:flex;align-items:center;gap:12px;margin:8px 0 4px}
+.page-bar button{margin:0}
 main{padding:12px 16px;max-width:600px;margin:auto}
 select,button,input{font-size:16px;padding:10px;border-radius:8px;border:0;margin:4px 4px 4px 0}
 input{width:100%;max-width:100%;box-sizing:border-box}
@@ -123,7 +132,16 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 </style>
 </head>
 <body>
-<header>📍 Suffer Sathi</header>
+<header><button id="menu-open" type="button" aria-label="Menu">☰</button><span>📍 Suffer Sathi</span></header>
+<div id="menu-shade" hidden></div>
+<nav id="menu" aria-label="Menu" hidden>
+  <button id="menu-settings" type="button">⚙️ Settings</button>
+  <button id="menu-profile" type="button">👤 Profile</button>
+  <button id="menu-mine" type="button">🚉 My stations and routes</button>
+  <button id="menu-theme" type="button">🎨 Theme</button>
+  <button id="menu-update" type="button">⬆️ Update</button>
+  <button id="menu-about" type="button">ℹ️ About</button>
+</nav>
 <main>
 <div class="card" id="data-status" hidden></div>
 <section id="route-screen" hidden>
@@ -153,37 +171,9 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <div class="suggest" id="destination-options"></div>
   <button id="find-route" class="alt">Find route</button>
   <div id="route-status" class="small">Choose where the journey starts and ends. The clock and tracking open once the route is ready.</div>
+  <button id="hand-open" type="button" hidden>Make the route by hand</button>
+  <button id="mine-open" class="alt" type="button">My stations and routes</button>
 </div>
-<details class="card" id="mine-card">
-  <summary><b>Add a station yourself</b></summary>
-  <div class="small">For a station that search does not find. It is kept on this phone, and search, routes and the log use it like any other station.</div>
-  <label for="mine-name">Station name</label><br>
-  <input id="mine-name" autocomplete="off" placeholder="For example Rampur Halt">
-  <label for="mine-code">Station code (may be left empty)</label><br>
-  <input id="mine-code" autocomplete="off" autocapitalize="characters" placeholder="For example RMPH">
-  <label for="mine-place">Location</label><br>
-  <input id="mine-place" autocomplete="off" placeholder="25.5489, 84.6626 or a Google Maps link">
-  <button id="mine-here" class="alt" type="button">Use my location</button><br>
-  <button id="mine-save" type="button">Save station</button><button id="mine-cancel" class="alt" type="button" hidden>Cancel</button>
-  <div id="mine-status" class="small"></div>
-  <div id="mine-title" hidden><b>Your stations</b></div>
-  <ul id="mine-list"></ul>
-</details>
-<details class="card" id="hand-card">
-  <summary><b>Make a route by hand</b></summary>
-  <div class="small">For a route that Find route cannot make. Add its stations: each goes in its place along the route, and ↑ ↓ change the order. A station that is not in the list can be added above.</div>
-  <label for="hand-station">Station</label><br>
-  <input id="hand-station" autocomplete="off" placeholder="Type a name or code, then pick it from the list">
-  <div class="suggest" id="hand-station-options"></div>
-  <button id="hand-add" class="alt" type="button">Add to the route</button>
-  <ol id="hand-list"></ol>
-  <label for="hand-name">Route name, to keep it in My routes (may be left empty)</label><br>
-  <input id="hand-name" autocomplete="off" placeholder="For example Home to office">
-  <button id="hand-use" type="button">Use this route</button>
-  <div id="hand-status" class="small"></div>
-  <div id="my-routes-title" hidden><b>My routes</b></div>
-  <ul id="my-routes"></ul>
-</details>
 </section>
 <section id="main-screen" hidden>
 <div class="card clock" id="clock-card"><div id="clock-time"><span id="clock-hm">--:--</span><span id="clock-sec">--</span><span id="clock-foot"></span></div><div id="clock-date"></div><div id="clock-next"><span class="what">Next: press Start</span><span class="far"></span></div><div id="clock-log" role="button"></div><div id="clock-buttons"><button id="clock-full" type="button" aria-label="Full-screen clock"></button><button id="clock-edit" type="button" aria-label="Change the clock sizes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="8.6" stroke-width="3.4" stroke-dasharray="3.377 3.377"/><circle cx="12" cy="12" r="5.6" stroke-width="3"/></svg></button></div><div id="clock-color-row"><button id="clock-color" type="button" aria-label="Choose the colour of the time"><span id="clock-color-now"></span> ▾</button><div id="clock-color-menu" hidden></div></div>
@@ -224,6 +214,54 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 <h3>Journey log</h3>
 <div class="card stop" id="live-stop" hidden></div>
 <div id="log"></div>
+</section>
+<section class="page" id="page-settings" hidden>
+<div class="page-bar"><button id="back-settings" class="alt" type="button">← Back</button><b>Settings</b></div>
+</section>
+<section class="page" id="page-profile" hidden>
+<div class="page-bar"><button id="back-profile" class="alt" type="button">← Back</button><b>Profile</b></div>
+</section>
+<section class="page" id="page-mine" hidden>
+<div class="page-bar"><button id="back-mine" class="alt" type="button">← Back</button><b>My stations and routes</b></div>
+<details class="card" id="mine-card" open>
+  <summary><b>Add a station yourself</b></summary>
+  <div class="small">For a station that search does not find. It is kept on this phone, and search, routes and the log use it like any other station.</div>
+  <label for="mine-name">Station name</label><br>
+  <input id="mine-name" autocomplete="off" placeholder="For example Rampur Halt">
+  <label for="mine-code">Station code (may be left empty)</label><br>
+  <input id="mine-code" autocomplete="off" autocapitalize="characters" placeholder="For example RMPH">
+  <label for="mine-place">Location</label><br>
+  <input id="mine-place" autocomplete="off" placeholder="25.5489, 84.6626 or a Google Maps link">
+  <button id="mine-here" class="alt" type="button">Use my location</button><br>
+  <button id="mine-save" type="button">Save station</button><button id="mine-cancel" class="alt" type="button" hidden>Cancel</button>
+  <div id="mine-status" class="small"></div>
+  <div id="mine-title" hidden><b>Your stations</b></div>
+  <ul id="mine-list"></ul>
+</details>
+<details class="card" id="hand-card" open>
+  <summary><b>Make a route by hand</b></summary>
+  <div class="small">For a route that Find route cannot make. Add its stations: each goes in its place along the route, and ↑ ↓ change the order. A station that is not in the list can be added above.</div>
+  <label for="hand-station">Station</label><br>
+  <input id="hand-station" autocomplete="off" placeholder="Type a name or code, then pick it from the list">
+  <div class="suggest" id="hand-station-options"></div>
+  <button id="hand-add" class="alt" type="button">Add to the route</button>
+  <ol id="hand-list"></ol>
+  <label for="hand-name">Route name, to keep it in My routes (may be left empty)</label><br>
+  <input id="hand-name" autocomplete="off" placeholder="For example Home to office">
+  <button id="hand-use" type="button">Use this route</button>
+  <div id="hand-status" class="small"></div>
+  <div id="my-routes-title" hidden><b>My routes</b></div>
+  <ul id="my-routes"></ul>
+</details>
+</section>
+<section class="page" id="page-theme" hidden>
+<div class="page-bar"><button id="back-theme" class="alt" type="button">← Back</button><b>Theme</b></div>
+</section>
+<section class="page" id="page-update" hidden>
+<div class="page-bar"><button id="back-update" class="alt" type="button">← Back</button><b>Update</b></div>
+</section>
+<section class="page" id="page-about" hidden>
+<div class="page-bar"><button id="back-about" class="alt" type="button">← Back</button><b>About</b></div>
 </section>
 <details class="small"><summary>Data credits</summary>Stations: DataMeet-derived (CC0), with 201 positions taken from OpenStreetMap. Track and those positions: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:#93c5fd">OpenStreetMap contributors</a> (ODbL 1.0).</details>
 </main>
@@ -308,11 +346,27 @@ const $ = id => document.getElementById(id);
 function dataStatus(text, problem = false) { const el = $('data-status'); el.textContent = text; el.hidden = !problem; }
 // Two screens. The route screen comes first; the main screen (the clock, tracking and the log) opens once there is a
 // route, saved or just found, or a journey that was going on when the app was opened again.
+// The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
+// screen shown meanwhile (a route put in use from a page) closes the page.
+const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about'];
+let screenNow = 'route';
 function showScreen(name) {
+  screenNow = name;
   $('route-screen').hidden = name !== 'route';
   $('main-screen').hidden = name !== 'main';
+  for (const page of PAGES) $('page-' + page).hidden = true;
   window.scrollTo?.(0, 0);
 }
+function openMenu() { $('menu').hidden = false; $('menu-shade').hidden = false; }
+function closeMenu() { $('menu').hidden = true; $('menu-shade').hidden = true; }
+function openPage(name) {
+  closeMenu();
+  $('route-screen').hidden = true;
+  $('main-screen').hidden = true;
+  for (const page of PAGES) $('page-' + page).hidden = page !== name;
+  window.scrollTo?.(0, 0);
+}
+function closePage() { showScreen(screenNow); }
 function hasSavedRoute() {
   try { return Array.isArray(JSON.parse(localStorage.getItem(ROUTE_KEY) || 'null')?.route); } catch (e) { return false; }
 }
@@ -671,10 +725,11 @@ async function selectRoute() {
     console.warn('Could not make the route', e);
     const noPath = e.message === 'No route between these stations';
     const reason = noPath
-      ? 'no path found between these stations. Try another station nearby, or make the route by hand below.'
+      ? 'no path found between these stations. Try another station nearby, or make the route by hand.'
       : `${e.message}.`;
     $('route-status').textContent = `Could not make the route: ${reason}${route ? ' The route chosen before is still in use.' : ''}`;
-    // The route by hand opens, with the stations chosen above in it when it is empty.
+    // The route by hand is offered (its page), with the stations chosen above in it when it is empty.
+    $('hand-open').hidden = !noPath;
     if (noPath) {
       $('hand-card').open = true;
       if (!handStops.length) { handStops = stops.slice(); renderHand(); }
@@ -784,6 +839,7 @@ function forgetRoute() {
 
 // A route becomes the one in use: found by Find route, made by hand, or taken from My routes.
 function useRoute(list, note) {
+  $('hand-open').hidden = true;
   route = list;
   routeIndex = null;
   state = {};
@@ -2043,6 +2099,14 @@ stationSuggestions('destination', 'destination-options');
 for (let i = 1; i <= 3; i++) stationSuggestions('via-' + i, `via-${i}-options`);
 stationSuggestions('add-station', 'add-station-options');
 $('add-station-btn').onclick = addRouteStation;
+$('menu-open').onclick = openMenu;
+$('menu-shade').onclick = closeMenu;
+for (const page of PAGES) {
+  $('menu-' + page).onclick = () => openPage(page);
+  $('back-' + page).onclick = closePage;
+}
+$('mine-open').onclick = () => openPage('mine');
+$('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); };
 $('train-mail').onclick = () => setTrainType('mail');
 $('train-goods').onclick = () => setTrainType('goods');
 renderTrainType();
