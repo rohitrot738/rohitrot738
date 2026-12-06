@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Suffer Sathi</string>
-    <string name="title_activity_main">Suffer Sathi</string>
+    <string name="app_name">Safar Saathi</string>
+    <string name="title_activity_main">Safar Saathi</string>
     <string name="package_name">com.railtrack.app</string>
     <string name="custom_url_scheme">com.railtrack.app</string>
     <!-- The location plugin's tracking notification: its status-bar icon and the name of its channel. -->

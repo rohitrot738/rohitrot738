@@ -4,8 +4,11 @@
 
     <!-- enableOnBackInvokedCallback: from Android 13 on, Back comes to the app through Android's back callback (see
          MainActivity), as Android 16 does for every app made for it, not as a key that the page's WebView takes. -->
+    <!-- allowBackup false: the profile (name, mobile number, email), the journey log and the station locations stay on
+         this phone only, as the app says; they are not copied to a cloud backup. Station locations, your own stations
+         and routes move to another phone through Station locations' "Save to a file" and "Load from a file". -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

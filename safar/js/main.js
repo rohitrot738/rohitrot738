@@ -1,0 +1,207 @@
+$('start').onclick = () => start();
+// What the page missed is read first, so stopping does not lose it.
+$('stop').onclick = () => (tracking && fixBuffer?.drain ? drainFixes().then(stop, stop) : stop());
+// Back on screen, and every 5 seconds while it is running: read whatever was missed.
+document.addEventListener?.('visibilitychange', () => { if (!document.hidden) { showBackgroundStatus(); drainFixes(); } });
+setInterval(() => { showBackgroundStatus(); drainFixes(); }, 5000);
+$('find-route').onclick = selectRoute;
+// The via stations belong to the journey that was being planned. A new start station begins another one, so the
+// via boxes are emptied and put away again.
+function resetVia() {
+  for (let i = 1; i <= 3; i++) {
+    const input = $('via-' + i);
+    input.value = '';
+    if (input.dataset) delete input.dataset.stationId;
+    $(`via-${i}-options`).replaceChildren();
+    $('via-row-' + i).hidden = true;
+  }
+  viaCount = 0;
+  $('add-via').hidden = false;
+}
+stationSuggestions('origin', 'origin-options', resetVia);
+stationSuggestions('destination', 'destination-options');
+for (let i = 1; i <= 3; i++) stationSuggestions('via-' + i, `via-${i}-options`);
+stationSuggestions('add-station', 'add-station-options');
+$('add-station-btn').onclick = addRouteStation;
+$('menu-open').onclick = openMenu;
+$('menu-shade').onclick = closeMenu;
+for (const page of PAGES) {
+  $('menu-' + page).onclick = () => openPage(page);
+  $('back-' + page).onclick = closePage;
+}
+$('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+$('here-button').onclick = placeHere;
+$('here-undo').onclick = undoHere;
+stationSuggestions('places-station', 'places-station-options', () => { placeStation = null; renderPlaces(); }, choosePlace);
+$('places-here').onclick = () => fillHere('places-place', text => { $('places-status').textContent = text; }, 'Tap Save location.');
+$('places-save').onclick = savePlace;
+$('places-back').onclick = () => { const s = stations.find(other => other.id === placeStation); if (s) placeBack(s); };
+$('mine-open').onclick = () => openPage('mine');
+$('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); };
+$('set-mail').onchange = () => setTrainType('mail');
+$('set-goods').onchange = () => setTrainType('goods');
+$('profile-save').onclick = saveProfile;
+$('update-check').onclick = checkUpdate;
+showVersion();
+applyTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })());
+showProfile();
+$('train-mail').onclick = () => setTrainType('mail');
+$('train-goods').onclick = () => setTrainType('goods');
+renderTrainType();
+stationSuggestions('hand-station', 'hand-station-options');
+$('hand-add').onclick = addHandStop;
+$('hand-use').onclick = useHandRoute;
+$('mine-save').onclick = saveMyStation;
+$('mine-cancel').onclick = stopEditing;
+$('mine-here').onclick = useMyPlace;
+renderMine();
+renderMyRoutes();
+$('route-save').onclick = confirmRouteSaved;
+$('route-clear').onclick = clearRoute;
+$('route-all').onclick = () => setAllRouteStations(true);
+$('route-none').onclick = () => setAllRouteStations(false);
+$('add-via').onclick = () => {
+  if (viaCount >= 3) return;
+  viaCount++;
+  $('via-row-' + viaCount).hidden = false;
+  if (viaCount === 3) $('add-via').hidden = true;
+};
+$('clear').onclick = () => {
+  if (tracking) { csvStatus('Press Stop before clearing the log.'); return; }
+  if (!confirm('Delete the log and choose a new route?')) return;
+  speedLog = []; speedWindow = null; speedDirty = false; localStorage.removeItem(SPEED_KEY);   // the speed record goes with it
+  log = []; localStorage.removeItem(KEY); render();
+  csvStatus('');
+  forgetRoute();
+  for (const id of ['origin', 'destination']) {
+    $(id).value = '';
+    if ($(id).dataset) delete $(id).dataset.stationId;
+    $(id + '-options').replaceChildren();
+  }
+  resetVia();
+  $('route-status').textContent = 'Log cleared. Choose the route of the next journey.';
+  showScreen('route');
+};
+// The journey log as CSV. A browser downloads it from a link; Android's WebView has no downloads, so in the app the
+// native side saves it in the phone's Download folder (or, on Android 9 and older, offers the share menu).
+// A time in the CSV: in the phone's own time, as the app shows it, and as spreadsheets read it (2026-12-06 11:47:42).
+function csvTime(t) {
+  const d = new Date(t), two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+}
+function logCsv() {
+  const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
+  // speed_kmh: the speed a station was passed at; top_kmh: the highest speed on the way to the entry.
+  const before = entriesBefore();
+  return ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'].concat(log.map(e => (e.type === 'halt'
+    ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', csvTime(e.arr), csvTime(e.dep), '']
+    : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', csvTime(e.t), '', Number.isFinite(e.kmh) ? e.kmh : ''])
+    .concat(topOnTheWay(e, before.get(e)) ?? '').join(','))).join('\n');
+}
+function csvName(now = new Date()) {
+  const two = n => String(n).padStart(2, '0');
+  return `train-log-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.csv`;
+}
+function csvStatus(text) {
+  $('csv-status').textContent = text;
+  $('csv-status').hidden = !text;
+}
+// A file saved: in the app by the native side ({saved, name} or {shared, name}, or it throws); in a browser by a link
+// that downloads it ({}).
+async function saveFile(name, text, mimeType) {
+  const files = nativePlugin('SafarFiles');
+  if (files) return (await files.saveText({name, text, mimeType})) || {};
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: mimeType}));
+  a.download = name; a.click();
+  return {};
+}
+$('csv').onclick = async () => {
+  const text = logCsv(), name = csvName();
+  if (!nativePlugin('SafarFiles')) { await saveFile(name, text, 'text/csv'); return; }
+  try {
+    const result = await saveFile(name, text, 'text/csv');
+    csvStatus(result.saved ? `Saved to Download: ${result.name || name}` : `Choose where to send ${result.name || name}`);
+  } catch (e) {
+    csvStatus(`Could not save the CSV: ${e?.message || e}`);
+  }
+};
+$('places-export').onclick = exportStations;
+$('places-import').onclick = () => { $('places-file-status').textContent = ''; $('places-file').click(); };
+$('places-file').onchange = async () => {
+  const input = $('places-file'), file = input.files?.[0];
+  if (!file) return;
+  let text;
+  try { text = await file.text(); } catch (e) { $('places-file-status').textContent = `Could not read the file: ${e?.message || e}`; return; }
+  finally { input.value = ''; }
+  $('places-file-status').textContent = importStations(text);
+};
+render();
+try {
+  const cached = localStorage.getItem('safar-stations-v2');
+  if (cached) {
+    const data = JSON.parse(cached);
+    const catalog = parseStations(data.catalog, 'DataMeet + project fallback');
+    const osmCatalog = parseStations(data.osm, 'OpenStreetMap');
+    useLists(catalog, osmCatalog);
+    // Not marked as loaded: this is the list an earlier version saved. The list this version ships is still read
+    // below, or an update would never bring its new stations.
+    dataStatus(`Saved station list ready: DataMeet/project ${catalog.length} + OSM ${osmCatalog.length} stations`, false);
+  } else {
+    const legacy = localStorage.getItem('safar-stations-v1');
+    if (legacy) {
+      const rows = JSON.parse(legacy);
+      const catalog = parseStations(rows, 'DataMeet + project fallback');
+      useLists(catalog, []);
+      dataStatus(`Saved station list ready: DataMeet/project ${catalog.length}; OSM update pending`, false);
+    }
+  }
+} catch (e) {
+  console.warn('Could not read the saved station list', e);
+}
+loadStations();
+try {
+  const saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
+  if (saved && stations.length) {
+    const byId = new Map(stations.map(s => [s.id, s]));
+    const ids = Array.isArray(saved.route) ? saved.route.map(id => byId.get(id)) : null;
+    if (!ids || ids.every(Boolean)) {
+      if (ids) {
+        route = ids;
+        skipIds = new Set(Array.isArray(saved.skip) ? saved.skip : []);
+        renderRouteList();
+        $('route-details').hidden = false;
+      }
+      if (saved.state && typeof saved.state === 'object') {
+        // A session saved by an older version kept one stop per station; bring it into today's shape.
+        for (const [k, v] of Object.entries(saved.state)) {
+          if (!v || !Number.isFinite(v.bestD)) continue;
+          state[k] = Array.isArray(v.stops) ? v : {
+            enter: v.bestT, bestD: v.bestD, bestT: v.bestT, stopD: null, done: false,
+            stops: v.stopStart ? [{start: v.stopStart, end: v.stopEnd || v.bestT, d: v.bestD, moved: true}] : []
+          };
+        }
+      }
+      if (Array.isArray(saved.closed)) closed = saved.closed;
+      if (Array.isArray(saved.recent)) recent = saved.recent;
+      if (Array.isArray(saved.loggedStops)) loggedStops = saved.loggedStops;
+      leaving = saved.leaving === true;
+      if (saved.openStop && Number.isFinite(saved.openStop.start)) {
+        openStop = {moved: true, near: null, d: 0, ...saved.openStop};
+        heading = 0;
+      }
+      if (saved.mode) $('mode').value = saved.mode;
+      if (saved.last && Number.isFinite(saved.last.t) && Number.isFinite(saved.last.lat) && Number.isFinite(saved.last.lon)) last = saved.last;
+      // The page was opened again during a journey (Android may close and reopen it while the screen is off). The
+      // journey goes on from the last fix it had: the native side keeps the fixes of the time between, and they
+      // are taken from there.
+      start({resumeFrom: Number(saved.lastFixTime) || last?.t || 0, previousWatcher: saved.watcher ?? null});
+      $('status').textContent = 'The last tracking session was resumed. ' + $('status').textContent;
+    }
+  }
+} catch (e) {
+  console.warn('The last tracking session could not be resumed', e);
+}
+restoreRoute();
+showScreen(route || tracking || hasSavedRoute() ? 'main' : 'route');
+

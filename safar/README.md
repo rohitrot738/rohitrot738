@@ -1,4 +1,8 @@
-# Suffer Sathi Android updates
+# Safar Saathi Android updates
+
+The app was first named Suffer Sathi. The update release (`suffer-sathi-updates`), the update APKs
+(`Suffer-Sathi-<versionCode>.apk`) and the signing key's alias keep that spelling: every installed copy looks for
+exactly these names, so they must not change.
 
 The existing debug APKs use ephemeral debug signing keys. The first signed
 release requires uninstalling the old debug APK (which removes local app data).

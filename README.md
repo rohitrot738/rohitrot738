@@ -1,4 +1,4 @@
-# Suffer Sathi
+# Safar Saathi
 
 A companion for train journeys: an Android app that follows your trip with the phone's GPS and writes down the time at every station on the way — where the train stopped, for how long, and which stations it passed without stopping.
 
@@ -8,9 +8,9 @@ The app works without internet: the station and route data ship inside the APK. 
 
 The latest signed APK is always here:
 
-**[Download the latest Suffer Sathi](https://github.com/rohitrot738/rohitrot738/releases/tag/suffer-sathi-updates)**
+**[Download the latest Safar Saathi](https://github.com/rohitrot738/rohitrot738/releases/tag/suffer-sathi-updates)**
 
-Install the file named in the release notes (`Suffer-Sathi-<version>.apk`). Once installed, the app tells you about new versions and downloads and installs them from inside the app; Android asks you to confirm each time.
+Install the file named in the release notes (`Suffer-Sathi-<version>.apk`: the update files keep the app's first spelling, which every installed copy looks for). Once installed, the app tells you about new versions and downloads and installs them from inside the app; Android asks you to confirm each time.
 
 ## What it does
 
@@ -25,7 +25,7 @@ Everything the app shows is in English: the page, its messages, and Android's di
 - **Menu (☰):** on every screen but the full-screen clock, with Settings, Profile, My stations and routes, Station locations, Theme, Update and About, each on its own page with a Back button to the screen it was opened from. The phone's Back button closes the menu or the open page first; with nothing open it leaves the app as usual.
   - **Settings:** the train (Mail or Goods, also chosen by Start on the main screen and kept on the phone) and the location mode. A mail train is stopped below 5 km/h and moves again at 2.7 km/h once it has stood still; a goods train is stopped only below 2.7 km/h and moves at 2.7 km/h. A stop of 15 seconds or more is a halt for both.
   - **Profile:** a name, mobile number (kept as its 10 digits, written with +91 or 0 or not) and email address, kept on the phone only: not sent anywhere and not in the CSV.
-  - **Station locations:** for a station the list has at an old place. Find any station by name or code, see where the list has it and where you put it, and put it where it really is: by pasted coordinates, a Google Maps link or "Use my location", read as for your own stations. "Back to the list's location" undoes it, and the stations changed are listed with that button. Halts, passes, the next station and the route in use go by the new place at once. Changes are kept on this phone (not shared), also when a new station list comes; a station of your own changes its own record.
+  - **Station locations:** for a station the list has at an old place. Find any station by name or code, see where the list has it and where you put it, and put it where it really is: by pasted coordinates, a Google Maps link or "Use my location", read as for your own stations. "Back to the list's location" undoes it, and the stations changed are listed with that button. Halts, passes, the next station and the route in use go by the new place at once. Changes are kept on this phone (not shared, and not in Android's backup), also when a new station list comes; a station of your own changes its own record. "Save to a file" puts the changed locations, your own stations and your routes in one file in the Download folder, and "Load from a file" on another phone (or after installing again) takes them in, adding to what is there: the same station or a route of the same name is replaced. Not while tracking.
   - **Theme:** twelve colour themes (Night, Light, Black, Ocean, Forest, Maroon, Purple, Teal, Charcoal, Saffron, Sepia, High contrast); every text colour reads clearly on its background (contrast 4.5 or more). The clock and the speed dial keep their own dark colours.
   - **Update:** the version installed and "Check now": the app fetches the latest release and offers its download or install, as it does by itself when it opens, and says what it found.
   - **About:** the version and where the station data comes from.
@@ -48,8 +48,8 @@ While tracking, the app keeps every location fix on the native side as well. If 
 When a journey starts the app asks for the first two itself, and while tracking it shows a line saying which of the three is still missing.
 
 1. Location permission: **Allow all the time**.
-2. Battery: **Unrestricted** for Suffer Sathi.
-3. Notifications: on. While tracking, the notification "Station pass aur halt record ho rahe hain" should stay visible.
+2. Battery: **Unrestricted** for Safar Saathi.
+3. Notifications: on. While tracking, the notification "Recording station passes and halts" should stay visible.
 
 ## Good to know
 
@@ -61,10 +61,10 @@ When a journey starts the app asks for the first two itself, and while tracking 
 
 | Path | Contents |
 | --- | --- |
-| `safar/` | The app's screen (`index.html`), its tests (`test.cjs`) and the station and route data |
+| `safar/` | The app's screen: `index.html` (the page), `app.css` (its look) and `js/` (its script, one file per part), put together as one file by `assemble.cjs`; its tests (`test.cjs`, which runs the parts in `tests/`) and the station and route data |
 | `android/` | The Android shell (Capacitor) and the in-app update code |
 | `irsd/osm/` | Scripts that build station and track data from OpenStreetMap |
-| `loader_pipeline.py`, `indian_railways_complete.db` | The source data for the station catalog and the script that builds it |
+| `loader_pipeline.py` | Builds the timetable network (`indian_railways_complete.db`, `rail_routes_full.json`) from DataMeet; CI builds it on every run and keeps it as the `railways-db` artifact, so it is not kept in the repository |
 | `scripts/build_www.sh` | Gathers the app's files for the APK |
 | `scripts/android_e2e.mjs` | Runs the debug APK on an emulator and checks the app from inside its page |
 | `.github/workflows/` | Workflows that build, test and release the APK |
@@ -72,15 +72,17 @@ When a journey starts the app asks for the first two itself, and while tracking 
 ## Build and test
 
 ```sh
-node safar/test.cjs        # the app's tests
-sh scripts/build_www.sh    # gather the web files into www/
+npm test                   # the app's tests, on the page as shipped and on its files one by one
+sh scripts/build_www.sh    # put the page together and gather the web files into www/
 npm ci && npx cap sync android
 cd android && ./gradlew assembleDebug testDebugUnitTest
 ```
 
 Every pull request also runs the debug APK on an Android emulator (`node scripts/android_e2e.mjs path/to/app-debug.apk`): it checks that the page reaches the native side of the app, that a journey keeps being recorded with the screen off, that the full-screen clock hides the phone's bars and fills the screen at any font-size setting, that its sizes can be changed by touch from the gear (slider, corner handles, two fingers; Auto and Custom) and a part drawn with one finger moves there while EXIT and the gear stay, that it shows the next station and the journey log clear of everything else and the log opens and closes with a tap, that the app opens on the route screen, that a found route opens the main screen with its stations, that the route screen opens My stations and routes, that "Use my location" fills the Location box, that a station added at that place goes in its place on a route made by hand and that route opens the main screen and is still there with My routes after the app is opened again, that the ☰ menu opens and each page returns with Back (Settings choosing a goods train, Station locations moving a station and putting it back, a theme changing the colours, the profile kept, Update and About showing the version), that the phone's Back key closes the menu and then a page, reaching the app through Android's back callback as on Android 13 and later, and with nothing open leaves the app, that the journey's speed is recorded and drawn in the "Speed" part, that "Clear log" goes back to the route screen and clears the speed record, and that "CSV download" saves the log, with its speeds, in the phone's Download folder. Its screenshots are in the run's `app-test-screenshots` artifact.
 
-The page is not built with Capacitor's script, so `Capacitor.registerPlugin` does not exist in it; native plugins are reached through `Capacitor.Plugins` (`nativePlugin()` in `safar/index.html`).
+The page is not built with Capacitor's script, so `Capacitor.registerPlugin` does not exist in it; native plugins are reached through `Capacitor.Plugins` (`nativePlugin()` in `safar/js/native.js`).
+
+The page's script is in `safar/js/`, one file per part (settings, saved state, stations, routes, station locations, your own stations, tracking, the native side, the log, start-up, the clock and its sizes). The app ships them as one script in one `index.html`, as the page always was (`scripts/build_www.sh` runs `safar/assemble.cjs`), so a function or value of one part is there for all the others. `safar/index.html` also loads them one by one in a browser; `SAFAR_FILES=separate node safar/test.cjs` checks that, and CI runs it. The checks keep the page's console messages to themselves (many make things go wrong on purpose) and show the last of them when a check fails; `SAFAR_LOG=all` shows them all.
 
 After every change on `main`, GitHub Actions builds a signed APK, installs it over the previous version on an emulator and launches it, and publishes it to the update release when that passes. Signing and updates are described in [`safar/README.md`](safar/README.md).
 
