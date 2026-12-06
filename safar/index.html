@@ -587,14 +587,15 @@ function stationLabel(s) { const code = stationCode(s); return code ? `${s.name}
 // Both lists together. An OSM station keeps its code only when the catalog has no station of that code, nor one
 // renamed to it (DDU is the catalog's MGS), so a code names one station.
 // Within a kilometre of that catalog station it is the same station (sameAs), still offered and still on its OSM
-// routes, but not logged beside it; farther off, one of the two places is wrong, and each is watched on its own.
+// routes, but not logged beside it; farther off, one of the two places is wrong, and each is watched on its own,
+// unless the user has put the catalog station somewhere (places): then that is where the station is.
 function combineStations(catalog, osmCatalog) {
   const byCode = new Map(catalog.map(s => [s.id, s]));
   for (const id of Object.keys(RENAMED)) if (byCode.has(id) && !byCode.has(RENAMED[id][0])) byCode.set(RENAMED[id][0], byCode.get(id));
   return [...catalog, ...osmCatalog.map(s => {
     const same = s.code && byCode.get(s.code);
     if (!same) return s;
-    return dist(s.lat, s.lon, same.lat, same.lon) <= 1000 ? {...s, code: undefined, sameAs: same.id} : {...s, code: undefined};
+    return dist(s.lat, s.lon, same.lat, same.lon) <= 1000 || places[same.id] ? {...s, code: undefined, sameAs: same.id} : {...s, code: undefined};
   })];
 }
 
@@ -1100,8 +1101,12 @@ function listPlace(s) {
   const original = catalogList.find(item => item.id === s.id) || osmList.find(item => item.id === s.id);
   return original ? {lat: original.lat, lon: original.lon} : null;
 }
-// The station that is logged for s: not an OpenStreetMap station that is the same as a catalog one (sameAs).
-function loggedStation(s) { return (s.sameAs && stations.find(other => other.id === s.sameAs)) || s; }
+// The station a change of location goes to: for an OpenStreetMap station with a catalog station of its code (the
+// same station, or one place of the two wrong), the catalog station; then the twin counts as the same station.
+function loggedStation(s) {
+  const code = s.sameAs || (s.id.startsWith('OSM:') ? osmList.find(item => item.id === s.id)?.code : null);
+  return (code && stations.find(other => other.id === code || RENAMED[other.id]?.[0] === code)) || s;
+}
 // A station's location changed (place: {lat, lon}), or put back to the list's (null). False when it could not be kept.
 function setPlace(s, place) {
   if (s.source === MY_SOURCE) {
@@ -1150,7 +1155,7 @@ function renderPlaces() {
   }));
 }
 function choosePlace(s) {
-  placeStation = s.id;
+  placeStation = loggedStation(s).id;
   $('places-status').textContent = '';
   renderPlaces();
 }

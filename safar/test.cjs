@@ -2240,6 +2240,14 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     assert.equal(station(moved, 'FAR').lat, 28.5);
     assert.deepEqual(moved.context.listPlace(station(moved, 'TST')), {lat: 28, lon: 77});
     assert.equal(moved.context.loggedStation(station(moved, 'OSM:1')).id, 'TST');
+    // A station the user has put somewhere takes its OpenStreetMap twin (the same code) as the same station however far
+    // the twin is: the user has said where the station is.
+    const far = setup(placesFetch, [['safar-station-places', JSON.stringify({TST: {lat: 28.05, lon: 77}})]]);
+    await flush();
+    assert.equal(station(far, 'OSM:1').sameAs, 'TST');
+    // A change to an OpenStreetMap station goes to the catalog station of its code, also when the two are not taken
+    // as one (2.2 km apart, unchanged).
+    assert.equal(plain.context.loggedStation(station(plain, 'OSM:1')).id, 'TST');
     // A change during the session: kept, and the route in use goes by it at once.
     moved.context.useRoute([station(moved, 'TST'), station(moved, 'FAR')], 'Test route');
     assert.equal(moved.context.setPlace(station(moved, 'FAR'), {lat: 28.6, lon: 77}), true);
@@ -2281,7 +2289,7 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   // ---- The Station locations page (☰): find any station, see where the list has it and where you put it, change it
   // by pasted coordinates, a Google Maps link or the phone's location, or put back the list's location.
   {
-    const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]], [['OSM:9', 'Osm Halt', 28.2, 77.1]]),
+    const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]], [['OSM:9', 'Osm Halt', 28.2, 77.1], ['OSM:7', 'Test Station', 28.03, 77, 'TST']]),
       [['safar-my-stations', JSON.stringify([{id: 'MY:a', name: 'Own Halt', lat: 28.3, lon: 77}])]]);
     await flush();
     const el = id => app.context.document.getElementById(id);
@@ -2354,6 +2362,11 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     app.context.localStorage.setItem = setItem;
     assert.equal(said(), 'Not saved: the phone has no room for it.');
     assert.deepEqual(kept(), {});
+    // OpenStreetMap's Test Station (its twin, 3.3 km off) chosen: the change goes to the catalog's, the one logged.
+    el('places-station').value = 'TEST STATION';
+    el('places-station').oninput();
+    el('places-station-options').children.find(option => option.textContent === 'Test Station').onclick();
+    assert.equal(el('places-chosen').textContent, "Test Station (TST) — from DataMeet. The list's location: 28.00000, 77.00000.");
     // Typing in the station box again lets go of the station chosen before.
     el('places-station').value = 'TS';
     el('places-station').oninput();
@@ -2368,9 +2381,9 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     // Passed at 60 km/h, then standing 0.36 km on; the last fix 5 seconds ago (with "base" 165 s ago).
     const stepsFrom = base => [[27.99, base + 100000, 16.7], [27.995, base + 103000, 16.7], [28, base + 106000, 16.7],
       [28.002, base + 110000, 8], [28.0032, base + 120000, 0.3], [28.0032, base + 160000, 0]];
-    const standing = async (osmRows = [], base = T) => {
+    const standing = async (osmRows = [], base = T, rows = [['TST', 'Test Station', 28, 77]]) => {
       const steps = stepsFrom(base);
-      const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]], osmRows));
+      const app = setup(stationFetcher(rows, osmRows));
       app.elements.start.onclick();
       app.watches[0].success(fix(...steps[0]));
       await flush();
@@ -2412,6 +2425,13 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     const {el: t, kept: twinKept} = await standing([['OSM:1', 'Test Station', 28.0005, 77, 'TST']]);
     t('here-button').onclick();
     assert.deepEqual(twinKept(), {TST: {lat: 28.0032, lon: 77}});
+    // The twin at the real place, the catalog's 2.6 km off (two places, each watched): standing by the twin, the button
+    // moves the catalog station there, and the twin is then the same station.
+    const {app: real, el: r, kept: realKept} = await standing([['OSM:1', 'Test Station', 28.0035, 77, 'TST']], T, [['TST', 'Test Station', 27.98, 77]]);
+    assert.match(real.elements['live-stop'].textContent, /^Stopped now: Test Station — since /);
+    r('here-button').onclick();
+    assert.deepEqual(realKept(), {TST: {lat: 28.0032, lon: 77}});
+    assert.equal(real.context.searchStations('TEST STATION').find(s => s.id === 'OSM:1').sameAs, 'TST');
   }
 
   // ---- The menu (☰). Each of its pages takes the place of the screen it was opened from; Back returns to that screen,
