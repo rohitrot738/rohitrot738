@@ -1372,18 +1372,23 @@ function endStop(t) {
   openStop = null;
 }
 
-function showSpeed(p, prev) {
-  let v = p.coords.speed;
-  if (!Number.isFinite(v) && prev) {
-    const dt = (p.timestamp - prev.timestamp) / 1000;
-    v = dt > 0 ? dist(prev.coords.latitude, prev.coords.longitude, p.coords.latitude, p.coords.longitude) / dt : null;
-  }
+function showSpeed(p) {
+  const v = p.coords.speed;
   $('speed').textContent = Number.isFinite(v) && p.coords.accuracy <= ACCURACY_LIMIT
     ? String(Math.round(v * 3.6)) : '—';
 }
 
+// The speed is the GPS receiver's own reading. A fix without one comes from Wi-Fi or mobile towers, often hundreds of
+// metres off, and the jump to it is no speed: near Gaya such jumps read as up to 170 km/h while the train stood, and
+// cut its stops short. While the GPS gives fixes (one in the last GPS_FRESH) such a fix is left out; without GPS it
+// gives the place, with the speed unknown.
+const GPS_FRESH = 30000;
+let lastGpsFix = -Infinity;
+
 function onPos(p) {
-  showSpeed(p, latestPosition);
+  if (Number.isFinite(p.coords.speed)) lastGpsFix = p.timestamp;
+  else if (p.timestamp - lastGpsFix <= GPS_FRESH) return;
+  showSpeed(p);
   latestPosition = p;
   const {latitude: lat, longitude: lon, accuracy} = p.coords;
   $('status').textContent = `Location found (±${Math.round(accuracy)} m)`;
@@ -1455,11 +1460,7 @@ function processPosition(p) {
     }
     lastActive = active;
   }
-  let speed = p.coords.speed;
-  if ((speed == null || !Number.isFinite(speed)) && last) {
-    const dt = (t - last.t) / 1000;
-    speed = dt > 0 ? dist(last.lat, last.lon, lat, lon) / dt : null;
-  }
+  let speed = p.coords.speed;   // the GPS receiver's own reading, or unknown (see onPos)
   if (!Number.isFinite(speed)) speed = null;
   last = {lat, lon, t};
   recordSpeed(t, speed);
