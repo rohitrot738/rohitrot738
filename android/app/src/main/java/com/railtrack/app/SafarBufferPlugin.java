@@ -1,5 +1,7 @@
 package com.railtrack.app;
 
+import android.app.Activity;
+import android.content.pm.PackageInfo;
 import android.view.Window;
 
 import androidx.core.view.WindowCompat;
@@ -71,6 +73,34 @@ public class SafarBufferPlugin extends Plugin {
             }
             call.resolve();
         });
+    }
+
+    /** The app's version, for the page's Update and About. */
+    @PluginMethod
+    public void appInfo(PluginCall call) {
+        try {
+            PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            JSObject result = new JSObject();
+            result.put("versionName", info.versionName);
+            result.put("versionCode", AppUpdate.installedCode(getContext()));
+            call.resolve(result);
+        } catch (Exception e) {
+            call.reject("The version could not be read", e);
+        }
+    }
+
+    /**
+     * Checks for a newer version now, as the app does by itself when it opens: Android offers its download or install,
+     * and the page hears what was found (state: debug, latest, newer, ready, running or failed; installed; latest).
+     */
+    @PluginMethod
+    public void checkUpdate(PluginCall call) {
+        Activity activity = getActivity();
+        if (!(activity instanceof MainActivity)) {
+            call.reject("The app is not open");
+            return;
+        }
+        ((MainActivity) activity).checkUpdateNow(call::resolve);
     }
 
     /** Whether Android will let tracking go on with the screen off, for the page to show. */

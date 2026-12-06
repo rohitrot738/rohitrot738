@@ -292,6 +292,11 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 </section>
 <section class="page" id="page-update" hidden>
 <div class="page-bar"><button id="back-update" class="alt" type="button">← Back</button><b>Update</b></div>
+<div class="card">
+  <div id="update-version"></div>
+  <button id="update-check" type="button">Check now</button>
+  <div id="update-status" class="small">The app also checks by itself each time it opens.</div>
+</div>
 </section>
 <section class="page" id="page-about" hidden>
 <div class="page-bar"><button id="back-about" class="alt" type="button">← Back</button><b>About</b></div>
@@ -394,6 +399,31 @@ function renderThemes() {
     b.onclick = () => chooseTheme(theme.id);
     $('theme-list').append(b);
   }
+}
+
+// Update: the version installed, and a check made now. The Android side fetches the latest release and offers its
+// download or install, as it does by itself when the app opens, and says what it found.
+let appVersion = null;
+async function showVersion() {
+  const native = nativePlugin('SafarBuffer');
+  try { appVersion = native?.appInfo ? await native.appInfo() : null; } catch (e) { console.warn('No app version', e); appVersion = null; }
+  $('update-version').textContent = appVersion ? `Installed: version ${appVersion.versionCode}` : 'This is the web page, not the Android app.';
+}
+async function checkUpdate() {
+  const say = text => { $('update-status').textContent = text; };
+  const native = nativePlugin('SafarBuffer');
+  if (!native?.checkUpdate) { say('Updates come with the Android app.'); return; }
+  say('Checking...');
+  let found = null;
+  try { found = await native.checkUpdate(); } catch (e) { console.warn('Update check failed', e); }
+  const latest = found?.latest;
+  say({
+    latest: `You have the latest version (${latest}).`,
+    newer: `Version ${latest} is out: Android shows its download.`,
+    ready: `Version ${latest} has downloaded: Android asks to install it.`,
+    running: `Version ${latest} is downloading.`,
+    debug: 'This is a test build: it does not update itself.'
+  }[found?.state] || 'Could not check: is the phone online?');
 }
 
 // The profile: a name, a mobile number and an email address, kept on this phone only (not sent, not in the CSV).
@@ -2228,6 +2258,8 @@ $('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); }
 $('set-mail').onchange = () => setTrainType('mail');
 $('set-goods').onchange = () => setTrainType('goods');
 $('profile-save').onclick = saveProfile;
+$('update-check').onclick = checkUpdate;
+showVersion();
 applyTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })());
 showProfile();
 $('train-mail').onclick = () => setTrainType('mail');

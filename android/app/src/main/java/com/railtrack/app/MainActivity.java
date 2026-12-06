@@ -25,6 +25,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.WebViewListener;
 
 import java.io.File;
@@ -32,6 +33,7 @@ import java.lang.ref.WeakReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 public class MainActivity extends BridgeActivity {
     private static final long CHECK_EVERY_MS = 10 * 60 * 1000L;
@@ -189,14 +191,31 @@ public class MainActivity extends BridgeActivity {
      * user or a finished download brought us here, which skips the wait between checks and a version put off earlier.
      */
     private void refreshUpdate(boolean asked) {
-        if (AppUpdate.debuggable(this)) return;
+        refreshUpdate(asked, null);
+    }
+
+    /** A check asked for on the page's Update: like one the user asked for, and it reports what it found. */
+    void checkUpdateNow(Consumer<JSObject> done) {
+        refreshUpdate(true, done);
+    }
+
+    private void refreshUpdate(boolean asked, Consumer<JSObject> done) {
+        if (AppUpdate.debuggable(this)) {
+            report(done, "debug", 0, 0);
+            return;
+        }
         try {
             updates.execute(() -> {
+                long installed = 0;
                 try {
-                    long installed = AppUpdate.installedCode(this);
-                    if (AppUpdate.pendingCode(this) > 0) {
+                    installed = AppUpdate.installedCode(this);
+                    long pending = AppUpdate.pendingCode(this);
+                    if (pending > 0) {
                         int state = AppUpdate.downloadState(this);
-                        if (state == AppUpdate.RUNNING) return;
+                        if (state == AppUpdate.RUNNING) {
+                            report(done, "running", installed, pending);
+                            return;
+                        }
                         if (state == AppUpdate.DONE) AppUpdate.finish(this);
                         else AppUpdate.forget(this);
                     }
@@ -204,22 +223,42 @@ public class MainActivity extends BridgeActivity {
                     if (apk != null) {
                         long code = UpdateVersions.codeFromApkName(apk.getName());
                         if (asked || code != putOff) runOnUiThread(() -> offerInstall(apk, code));
+                        report(done, "ready", installed, code);
                         return;
                     }
                     long now = SystemClock.elapsedRealtime();
                     if (!asked && lastCheck != 0 && now - lastCheck < CHECK_EVERY_MS) return;
                     AppUpdate.Release release = AppUpdate.fetch();
                     lastCheck = now;
-                    if (release == null || release.apkUrl == null || release.code <= installed) return;
+                    if (release == null || release.apkUrl == null) {
+                        report(done, "failed", installed, 0);
+                        return;
+                    }
+                    if (release.code <= installed) {
+                        report(done, "latest", installed, release.code);
+                        return;
+                    }
                     if (!asked && release.code == putOff) return;
                     runOnUiThread(() -> offerDownload(release));
+                    report(done, "newer", installed, release.code);
                 } catch (Exception e) {
                     Log.w(AppUpdate.TAG, "Update check failed", e);
+                    report(done, "failed", installed, 0);
                 }
             });
         } catch (RejectedExecutionException e) {
             Log.w(AppUpdate.TAG, "Update check skipped", e);
+            report(done, "failed", 0, 0);
         }
+    }
+
+    private static void report(Consumer<JSObject> done, String state, long installed, long latest) {
+        if (done == null) return;
+        JSObject result = new JSObject();
+        result.put("state", state);
+        result.put("installed", installed);
+        result.put("latest", latest);
+        done.accept(result);
     }
 
     private void offerDownload(AppUpdate.Release release) {

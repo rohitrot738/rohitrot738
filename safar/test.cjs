@@ -2335,6 +2335,41 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.match(html, /#clock-card\{background:#1e293b;color:#e2e8f0\}/);
   assert.match(html, /body\.clockmode::before\{[^}]*background:#0f172a\}/);
 
+  // ---- Update: the version installed, and a check made now; the Android side offers the download or the install as it
+  // does by itself, and says what it found.
+  let updateAnswer = {state: 'latest', installed: 100136, latest: 100136};
+  const updater = {
+    isNativePlatform: () => true,
+    registerPlugin: name => (name === 'SafarBuffer' ? {
+      drain: async () => ({fixes: []}), clear: async () => {},
+      appInfo: async () => ({versionName: '1.0.100136', versionCode: 100136}),
+      checkUpdate: async () => { if (updateAnswer instanceof Error) throw updateAnswer; return updateAnswer; }
+    } : null)
+  };
+  const updates = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), null, updater);
+  await flush();
+  assert.equal(updates.elements['update-version'].textContent, 'Installed: version 100136');
+  const checkSaid = async answer => {
+    updateAnswer = answer;
+    const checking = updates.elements['update-check'].onclick();
+    assert.equal(updates.elements['update-status'].textContent, 'Checking...');
+    await checking;
+    return updates.elements['update-status'].textContent;
+  };
+  assert.equal(await checkSaid({state: 'latest', installed: 100136, latest: 100136}), 'You have the latest version (100136).');
+  assert.equal(await checkSaid({state: 'newer', installed: 100136, latest: 100138}), 'Version 100138 is out: Android shows its download.');
+  assert.equal(await checkSaid({state: 'ready', installed: 100136, latest: 100138}), 'Version 100138 has downloaded: Android asks to install it.');
+  assert.equal(await checkSaid({state: 'running', installed: 100136, latest: 100138}), 'Version 100138 is downloading.');
+  assert.equal(await checkSaid({state: 'debug', installed: 100136, latest: 0}), 'This is a test build: it does not update itself.');
+  assert.equal(await checkSaid({state: 'failed', installed: 100136, latest: 0}), 'Could not check: is the phone online?');
+  assert.equal(await checkSaid(new Error('no network')), 'Could not check: is the phone online?');
+  // In a browser there is no app to update.
+  const inBrowser = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  assert.equal(inBrowser.elements['update-version'].textContent, 'This is the web page, not the Android app.');
+  await inBrowser.elements['update-check'].onclick();
+  assert.equal(inBrowser.elements['update-status'].textContent, 'Updates come with the Android app.');
+
   // ---- Everything the app shows is in English (its name, Suffer Sathi, aside): the page's text, placeholders and
   // labels, every message its script writes, and the native side's dialogs, toasts and notifications.
   const HINGLISH = new RegExp('\\b(' + ['karein', 'karo', 'kare', 'karke', 'karne', 'karna', 'kar', 'kiya', 'kiye', 'nahi',
