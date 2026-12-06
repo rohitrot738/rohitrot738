@@ -2360,6 +2360,60 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
     assert.equal(el('places-chosen').textContent, '');
   }
 
+  // ---- One tap while the train stands: when the "Stopped now" line names a station (here a stop 0.36 km past it, on
+  // the way), "<station> is here" puts that station where the phone is, and the halt is then logged at it. Undo puts
+  // it back; a fix that is not good enough or not recent moves nothing. (Fix times from now: a fix's age counts.)
+  {
+    const T = Date.now() - 165000, at = t => T + t;
+    // Passed at 60 km/h, then standing 0.36 km on; the last fix 5 seconds ago (with "base" 165 s ago).
+    const stepsFrom = base => [[27.99, base + 100000, 16.7], [27.995, base + 103000, 16.7], [28, base + 106000, 16.7],
+      [28.002, base + 110000, 8], [28.0032, base + 120000, 0.3], [28.0032, base + 160000, 0]];
+    const standing = async (osmRows = [], base = T) => {
+      const steps = stepsFrom(base);
+      const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]], osmRows));
+      app.elements.start.onclick();
+      app.watches[0].success(fix(...steps[0]));
+      await flush();
+      glide(app, steps.slice(1));
+      return {app, el: id => app.context.document.getElementById(id), kept: () => JSON.parse(app.store.get('safar-station-places') || '{}')};
+    };
+    const {app: here, el, kept} = await standing();
+    assert.match(here.elements['live-stop'].textContent, /^Stopped now: On the way \(0\.36 km from Test Station\)/);
+    assert.equal(el('here-row').hidden, false);
+    assert.equal(el('here-button').textContent, 'Test Station is here');
+    el('here-button').onclick();
+    assert.equal(el('here-status').textContent, 'Test Station (TST) is now here (±10 m).');
+    assert.equal(el('here-undo').hidden, false);
+    assert.deepEqual(kept(), {TST: {lat: 28.0032, lon: 77}});
+    glide(here, [[28.0032, at(170000), 0], [28.0035, at(190000), 2], [28.005, at(200000), 5], [28.02, at(240000), 10]]);
+    assert.deepEqual(entriesOf(here), [['halt', 'Test Station', at(120000), at(190000)]]);
+    assert.equal(el('here-row').hidden, true);
+    // Undo: the station goes back to where it was (here the list's location).
+    const {app: undone, el: u, kept: undoneKept} = await standing();
+    u('here-button').onclick();
+    u('here-undo').onclick();
+    assert.equal(u('here-status').textContent, 'Test Station (TST) is back where it was.');
+    assert.equal(u('here-undo').hidden, true);
+    assert.deepEqual(undoneKept(), {});
+    assert.equal(undone.context.searchStations('TST')[0].lat, 28);
+    // A fix of ±150 m moves nothing.
+    const {app: poor, el: p, kept: poorKept} = await standing();
+    poor.watches[0].success(fix(28.0032, at(161000), 0, 150));
+    p('here-button').onclick();
+    assert.equal(p('here-status').textContent, 'Wait for a better GPS fix (±150 m) before setting the station here.');
+    assert.deepEqual(poorKept(), {});
+    // Nor does the last fix when it is two minutes old (no fix since).
+    const {el: o, kept: oldKept} = await standing([], Date.now() - 285000);
+    o('here-button').onclick();
+    assert.equal(o('here-status').textContent, 'No recent GPS fix: wait for one, then tap again.');
+    assert.deepEqual(oldKept(), {});
+    // Named by OpenStreetMap's twin of the catalog station (the nearer one here): the catalog station, the one logged,
+    // is moved.
+    const {el: t, kept: twinKept} = await standing([['OSM:1', 'Test Station', 28.0005, 77, 'TST']]);
+    t('here-button').onclick();
+    assert.deepEqual(twinKept(), {TST: {lat: 28.0032, lon: 77}});
+  }
+
   // ---- The menu (☰). Each of its pages takes the place of the screen it was opened from; Back returns to that screen,
   // and a route put in use from a page opens the main screen.
   const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));

@@ -223,6 +223,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 <details class="card" id="speed-card"><summary id="speed-summary">Speed: no record yet</summary><div id="speed-graph"></div><div class="small" id="speed-notes"></div></details>
 <h3>Journey log</h3>
 <div class="card stop" id="live-stop" hidden></div>
+<div class="card small" id="here-row" hidden><button id="here-button" type="button"></button> <button id="here-undo" class="alt" type="button" hidden>Undo</button> <span id="here-status"></span></div>
 <div id="log"></div>
 </section>
 <section class="page" id="page-settings" hidden>
@@ -1799,7 +1800,45 @@ function showLiveStop(now) {
     card.textContent = `Stopped now: ${liveStop.where} — since ${fmt(liveStop.start)} (${stoodFor()} min)`;
     card.hidden = false;
   }
+  showHere();
   showClockLog();
+}
+
+// "<station> is here": while the train stands and the line above names a station, that station can be put where the
+// phone is (the one logged, for an OpenStreetMap twin), with Undo while the train stands there.
+let hereUndo = null;
+function showHere() {
+  if (!liveStop?.station) {
+    $('here-row').hidden = true;
+    $('here-undo').hidden = true;
+    $('here-status').textContent = '';
+    hereUndo = null;
+    return;
+  }
+  $('here-button').textContent = `${loggedStation(liveStop.station).name} is here`;
+  $('here-row').hidden = false;
+}
+function placeHere() {
+  const say = text => { $('here-status').textContent = text; };
+  if (!liveStop?.station) return;
+  const s = loggedStation(liveStop.station), p = latestPosition;
+  if (!p || !(Date.now() - p.timestamp <= 60000)) { say('No recent GPS fix: wait for one, then tap again.'); return; }
+  const within = Math.round(p.coords.accuracy);
+  if (!(p.coords.accuracy <= PLACE_ACCURACY)) { say(`Wait for a better GPS fix (±${within} m) before setting the station here.`); return; }
+  // What Undo puts back: the location changed before, the user's own station's, or (none) the list's.
+  const before = places[s.id] || (s.source === MY_SOURCE ? {lat: s.lat, lon: s.lon} : null);
+  if (!setPlace(s, {lat: p.coords.latitude, lon: p.coords.longitude})) { say('Not saved: the phone has no room for it.'); return; }
+  hereUndo = {id: s.id, before};
+  $('here-undo').hidden = false;
+  say(`${stationLabel(s)} is now here (±${within} m).`);
+}
+function undoHere() {
+  const s = hereUndo && stations.find(other => other.id === hereUndo.id);
+  if (!s) return;
+  if (!setPlace(s, hereUndo.before)) { $('here-status').textContent = 'Not saved: the phone has no room for it.'; return; }
+  hereUndo = null;
+  $('here-undo').hidden = true;
+  $('here-status').textContent = `${stationLabel(s)} is back where it was.`;
 }
 
 function processPosition(p) {
@@ -1882,8 +1921,8 @@ function processPosition(p) {
   liveStop = null;
   if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
     const near = state[stationKey(nearest.s)];
-    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start};
-    else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start};
+    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start, station: nearest.s};
+    else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start, station: nearest.s};
   }
   showLiveStop(t);
   if (index != null) showRoutePosition(p, index);
@@ -2389,6 +2428,8 @@ for (const page of PAGES) {
   $('back-' + page).onclick = closePage;
 }
 $('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+$('here-button').onclick = placeHere;
+$('here-undo').onclick = undoHere;
 stationSuggestions('places-station', 'places-station-options', () => { placeStation = null; renderPlaces(); }, choosePlace);
 $('places-here').onclick = () => fillHere('places-place', text => { $('places-status').textContent = text; }, 'Tap Save location.');
 $('places-save').onclick = savePlace;
