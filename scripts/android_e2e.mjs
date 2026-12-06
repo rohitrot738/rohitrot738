@@ -859,14 +859,16 @@ async function main() {
     .filter(line => line.includes('asking the page'));
   check(backRoutes.length === 2 && backRoutes.every(line => line.includes('Back (callback)')),
     "Back reaches the app through Android's back callback", backRoutes.join(' | '));
-  // With nothing open, Back leaves the app as usual, and the app is still there when it is opened again.
+  // With nothing open, Back leaves the app as usual, and the app opens again. (The test starts the app by its name,
+  // not from the launcher, so Android closes it on Back rather than putting it behind: the page is opened afresh.)
   shell('input keyevent 4');
   await sleep(1500);
   const leftOnBack = !inFront();
   launch();
-  await sleep(1500);
-  const openedAgain = inFront() && await page.run(`return !document.getElementById('main-screen').hidden;`);
-  check(leftOnBack && openedAgain, 'with nothing open, Back leaves the app, which opens again where it was', JSON.stringify({leftOnBack, openedAgain}));
+  page.close();
+  page = await openPage();
+  const openedAgain = inFront() && await page.run(`return !!document.getElementById('menu-open');`);
+  check(leftOnBack && openedAgain, 'with nothing open, Back leaves the app, and the app opens again', JSON.stringify({leftOnBack, openedAgain}));
 
   await untilUntied('a second start of the app', 20000);
   page.close();
