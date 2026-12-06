@@ -2333,6 +2333,8 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'light']]).context.document.documentElement.style['--bg'], '#f1f5f9');
   assert.equal(setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-theme', 'nope']]).context.document.documentElement.style['--bg'], '#0f172a');
   assert.match(html, /#clock-card\{background:#1e293b;color:#e2e8f0\}/);
+  // A box shows its edge on a light theme too (white boxes on white cards).
+  assert.match(html, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select\{border:1px solid var\(--muted\)\}/);
   assert.match(html, /body\.clockmode::before\{[^}]*background:#0f172a\}/);
 
   // ---- Update: the version installed, and a check made now; the Android side offers the download or the install as it
@@ -2363,10 +2365,15 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   assert.equal(await checkSaid({state: 'debug', installed: 100136, latest: 0}), 'This is a test build: it does not update itself.');
   assert.equal(await checkSaid({state: 'failed', installed: 100136, latest: 0}), 'Could not check: is the phone online?');
   assert.equal(await checkSaid(new Error('no network')), 'Could not check: is the phone online?');
+  // About: the app, its version and where its stations come from.
+  assert.equal(updates.elements['about-version'].textContent, 'Version 100136');
+  const aboutPage = html.slice(html.indexOf('id="page-about"'), html.indexOf('</section>', html.indexOf('id="page-about"')));
+  for (const words of [/Suffer Sathi/, /DataMeet \(CC0\)/, /OpenStreetMap contributors/, /stays on this phone/]) assert.match(aboutPage, words);
   // In a browser there is no app to update.
   const inBrowser = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
   await flush();
   assert.equal(inBrowser.elements['update-version'].textContent, 'This is the web page, not the Android app.');
+  assert.equal(inBrowser.elements['about-version'].textContent, 'The web page');
   await inBrowser.elements['update-check'].onclick();
   assert.equal(inBrowser.elements['update-status'].textContent, 'Updates come with the Android app.');
 

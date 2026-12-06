@@ -23,6 +23,7 @@ body.clockmode #menu-open{display:none}
 main{padding:12px 16px;max-width:600px;margin:auto}
 select,button,input{font-size:16px;padding:10px;border-radius:8px;border:0;margin:4px 4px 4px 0}
 input{width:100%;max-width:100%;box-sizing:border-box}
+input:not([type=checkbox]):not([type=radio]),select{border:1px solid var(--muted)}
 input[type=checkbox]{width:22px;height:22px;margin:0;padding:0;flex:none}
 #route-list label{display:flex;gap:10px;align-items:center;padding:6px 0}
 button{background:var(--accent);color:var(--on-accent)}button.alt{background:var(--alt);color:var(--on-alt)}
@@ -300,6 +301,12 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 </section>
 <section class="page" id="page-about" hidden>
 <div class="page-bar"><button id="back-about" class="alt" type="button">← Back</button><b>About</b></div>
+<div class="card">
+  <b>📍 Suffer Sathi</b>
+  <div id="about-version" class="small"></div>
+  <p>Logs the stations a train halts at or passes, with their times and speeds, from the phone's GPS: on a route found or made by hand, with the screen off too.</p>
+  <div class="small">Station list derived from DataMeet (CC0); track and many stations © OpenStreetMap contributors (ODbL 1.0). What you add, log and save in your profile stays on this phone.</div>
+</div>
 </section>
 <details class="small"><summary>Data credits</summary>Stations: DataMeet-derived (CC0), with 201 positions taken from OpenStreetMap. Track and those positions: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:#93c5fd">OpenStreetMap contributors</a> (ODbL 1.0).</details>
 </main>
@@ -408,6 +415,7 @@ async function showVersion() {
   const native = nativePlugin('SafarBuffer');
   try { appVersion = native?.appInfo ? await native.appInfo() : null; } catch (e) { console.warn('No app version', e); appVersion = null; }
   $('update-version').textContent = appVersion ? `Installed: version ${appVersion.versionCode}` : 'This is the web page, not the Android app.';
+  $('about-version').textContent = appVersion ? `Version ${appVersion.versionCode}` : 'The web page';
 }
 async function checkUpdate() {
   const say = text => { $('update-status').textContent = text; };
