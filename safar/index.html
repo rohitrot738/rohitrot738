@@ -152,6 +152,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <button id="menu-settings" type="button">⚙️ Settings</button>
   <button id="menu-profile" type="button">👤 Profile</button>
   <button id="menu-mine" type="button">🚉 My stations and routes</button>
+  <button id="menu-places" type="button">📍 Station locations</button>
   <button id="menu-theme" type="button">🎨 Theme</button>
   <button id="menu-update" type="button">⬆️ Update</button>
   <button id="menu-about" type="button">ℹ️ About</button>
@@ -222,6 +223,7 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
 <details class="card" id="speed-card"><summary id="speed-summary">Speed: no record yet</summary><div id="speed-graph"></div><div class="small" id="speed-notes"></div></details>
 <h3>Journey log</h3>
 <div class="card stop" id="live-stop" hidden></div>
+<div class="card small" id="here-row" hidden><button id="here-button" type="button"></button> <button id="here-undo" class="alt" type="button" hidden>Undo</button> <span id="here-status"></span></div>
 <div id="log"></div>
 </section>
 <section class="page" id="page-settings" hidden>
@@ -286,6 +288,23 @@ body.clockmode #clock-sizes.low{top:auto;bottom:12px}
   <div id="my-routes-title" hidden><b>My routes</b></div>
   <ul id="my-routes"></ul>
 </details>
+</section>
+<section class="page" id="page-places" hidden>
+<div class="page-bar"><button id="back-places" class="alt" type="button">← Back</button><b>Station locations</b></div>
+<div class="card">
+  <div class="small">A station the list has at an old place can be put where it really is: halts, passes and the next station then go by that place. Changes are kept on this phone, also when a new station list comes.</div>
+  <label for="places-station">Station</label><br>
+  <input id="places-station" autocomplete="off" placeholder="Type a name or code, then pick it from the list">
+  <div class="suggest" id="places-station-options"></div>
+  <div id="places-chosen" class="small"></div>
+  <label for="places-place">Location</label><br>
+  <input id="places-place" autocomplete="off" placeholder="25.5489, 84.6626 or a Google Maps link">
+  <button id="places-here" class="alt" type="button">Use my location</button><br>
+  <button id="places-save" type="button">Save location</button><button id="places-back" class="alt" type="button" hidden>Back to the list's location</button>
+  <div id="places-status" class="small"></div>
+  <div id="places-title" hidden><b>Changed by you</b></div>
+  <ul id="places-list"></ul>
+</div>
 </section>
 <section class="page" id="page-theme" hidden>
 <div class="page-bar"><button id="back-theme" class="alt" type="button">← Back</button><b>Theme</b></div>
@@ -481,8 +500,11 @@ let viaCount = 0; // via boxes shown so far (up to 3)
 // Stations the user added, with their location, and routes made by hand; both kept on the phone. The stations join
 // the lists the app ships and downloads (listed) in stations, so search, routes and the log take them like any other.
 const MY_STATIONS_KEY = 'safar-my-stations', MY_ROUTES_KEY = 'safar-my-routes', MY_SOURCE = 'Added by you';
+const PLACES_KEY = 'safar-station-places';
 const PLACE_ACCURACY = 100; // m; a position less accurate than this is offered with a warning
 let myStations = readMine(), myRoutes = readMyRoutes(), listed = [], handStops = [], editingMine = null;
+// The station lists as read, before the user's changes of location (places) are put on them.
+let places = readPlaces(), catalogList = [], osmList = [];
 let openStop = null;  // the stop in progress: {start, moved, near, d, still}
 let leaving = false;  // moved off from a standstill at 2.7 km/h and not yet at 5 km/h
 let closed = [];      // visits that only reached a wide ring and left the zone, waiting to be compared
@@ -507,7 +529,7 @@ function dataStatus(text, problem = false) { const el = $('data-status'); el.tex
 // route, saved or just found, or a journey that was going on when the app was opened again.
 // The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
 // screen shown meanwhile (a route put in use from a page) closes the page.
-const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about'];
+const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'update', 'about'];
 let screenNow = 'route';
 function showScreen(name) {
   screenNow = name;
@@ -565,14 +587,15 @@ function stationLabel(s) { const code = stationCode(s); return code ? `${s.name}
 // Both lists together. An OSM station keeps its code only when the catalog has no station of that code, nor one
 // renamed to it (DDU is the catalog's MGS), so a code names one station.
 // Within a kilometre of that catalog station it is the same station (sameAs), still offered and still on its OSM
-// routes, but not logged beside it; farther off, one of the two places is wrong, and each is watched on its own.
+// routes, but not logged beside it; farther off, one of the two places is wrong, and each is watched on its own,
+// unless the user has put the catalog station somewhere (places): then that is where the station is.
 function combineStations(catalog, osmCatalog) {
   const byCode = new Map(catalog.map(s => [s.id, s]));
   for (const id of Object.keys(RENAMED)) if (byCode.has(id) && !byCode.has(RENAMED[id][0])) byCode.set(RENAMED[id][0], byCode.get(id));
   return [...catalog, ...osmCatalog.map(s => {
     const same = s.code && byCode.get(s.code);
     if (!same) return s;
-    return dist(s.lat, s.lon, same.lat, same.lon) <= 1000 ? {...s, code: undefined, sameAs: same.id} : {...s, code: undefined};
+    return dist(s.lat, s.lon, same.lat, same.lon) <= 1000 || places[same.id] ? {...s, code: undefined, sameAs: same.id} : {...s, code: undefined};
   })];
 }
 
@@ -603,15 +626,16 @@ function searchStations(text, limit = 40) {
   return found.slice(0, limit).map(item => item[1]);
 }
 
-// "changed" is called whenever what is in the box is changed by hand.
-function stationSuggestions(inputId, listId, changed) {
+// "changed" is called whenever what is in the box is changed by hand, "chosen" with the station picked from the list
+// (a box with it is not one of the route's).
+function stationSuggestions(inputId, listId, changed, chosen) {
   const input = $(inputId);
   // Keeps the box and its list above the keyboard.
   input.onfocus = () => input.scrollIntoView?.({block: 'start', behavior: 'smooth'});
   input.oninput = () => {
     if (input.dataset) delete input.dataset.stationId;
     changed?.();
-    if (route && tracking) $('route-status').textContent = `Chosen route: ${route[0].name} to ${route[route.length - 1].name}. To change it, press Stop, then Find route.`;
+    if (route && tracking && !chosen) $('route-status').textContent = `Chosen route: ${route[0].name} to ${route[route.length - 1].name}. To change it, press Stop, then Find route.`;
     const text = input.value.trim().toUpperCase();
     const list = $(listId);
     list.replaceChildren();
@@ -626,6 +650,7 @@ function stationSuggestions(inputId, listId, changed) {
         input.value = stationLabel(s);
         if (input.dataset) input.dataset.stationId = s.id;
         list.replaceChildren();
+        chosen?.(s);
       };
       list.append(option);
     }
@@ -1052,6 +1077,105 @@ function readMine() {
     .filter(s => s && typeof s.id === 'string' && s.id.startsWith('MY:') && typeof s.name === 'string' && s.name.trim() && goodPlace(s.lat, s.lon))
     .map(s => ({id: s.id, name: s.name, lat: s.lat, lon: s.lon, source: MY_SOURCE, ...(typeof s.code === 'string' && s.code ? {code: s.code} : {})}));
 }
+// ---- Station locations changed on the phone: kept by station id and put on the stations of the lists (DataMeet and
+// project, OpenStreetMap) before the two are combined, so all of the app goes by them and a new list keeps them. A
+// station of the user's own has its own record changed instead.
+function readPlaces() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PLACES_KEY) || '{}');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    const kept = {};
+    for (const [id, place] of Object.entries(saved)) if (place && goodPlace(place.lat, place.lon)) kept[id] = {lat: place.lat, lon: place.lon};
+    return kept;
+  } catch (e) { console.warn('Not read: ' + PLACES_KEY, e); return {}; }
+}
+function withPlaces(list) { return list.map(s => (places[s.id] ? {...s, ...places[s.id]} : s)); }
+function useLists(catalog, osm) {
+  catalogList = catalog;
+  osmList = osm;
+  useStations(combineStations(withPlaces(catalog), withPlaces(osm)));
+}
+// The list's own location of a station; none for a station of the user's own.
+function listPlace(s) {
+  if (s.source === MY_SOURCE) return null;
+  const original = catalogList.find(item => item.id === s.id) || osmList.find(item => item.id === s.id);
+  return original ? {lat: original.lat, lon: original.lon} : null;
+}
+// The station a change of location goes to: for an OpenStreetMap station with a catalog station of its code (the
+// same station, or one place of the two wrong), the catalog station; then the twin counts as the same station.
+function loggedStation(s) {
+  const code = s.sameAs || (s.id.startsWith('OSM:') ? osmList.find(item => item.id === s.id)?.code : null);
+  return (code && stations.find(other => other.id === code || RENAMED[other.id]?.[0] === code)) || s;
+}
+// A station's location changed (place: {lat, lon}), or put back to the list's (null). False when it could not be kept.
+function setPlace(s, place) {
+  if (s.source === MY_SOURCE) {
+    const mine = myStations.find(other => other.id === s.id);
+    if (!mine || !place) return false;
+    return replaceMine(myStations.map(other => (other === mine ? {...mine, lat: place.lat, lon: place.lon} : other)));
+  }
+  const next = {...places};
+  if (place) next[s.id] = {lat: place.lat, lon: place.lon};
+  else delete next[s.id];
+  try { localStorage.setItem(PLACES_KEY, JSON.stringify(next)); }
+  catch (e) { console.warn('Station location not saved', e); return false; }
+  places = next;
+  refreshStations();
+  return true;
+}
+// The lists combined again after a change: the route in use and the one made by hand take the new stations, and
+// Find route's network is made again.
+function refreshStations() {
+  useStations(combineStations(withPlaces(catalogList), withPlaces(osmList)));
+  const byId = new Map(stations.map(s => [s.id, s])), now = s => byId.get(s.id) || s;
+  if (route) route = route.map(now);
+  handStops = handStops.map(now);
+  edgeGraph = null;
+  renderHand();
+}
+
+// The Station locations page. The station chosen there is kept by its id: a change makes the station objects anew.
+let placeStation = null;
+const coordsOf = p => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+function placeText(s) {
+  if (s.source === MY_SOURCE) return `${stationLabel(s)} — added by you: ${coordsOf(s)}.`;
+  return `${stationLabel(s)} — from ${s.source === 'OpenStreetMap' ? 'OpenStreetMap' : 'DataMeet'}. The list's location: ${coordsOf(listPlace(s) || s)}.` +
+    (places[s.id] ? ` Set by you: ${coordsOf(s)}.` : '');
+}
+function renderPlaces() {
+  const s = stations.find(other => other.id === placeStation), changed = stations.filter(other => places[other.id]);
+  $('places-chosen').textContent = s ? placeText(s) : '';
+  $('places-back').hidden = !(s && places[s.id]);
+  $('places-title').hidden = !changed.length;
+  $('places-list').replaceChildren(...changed.map(other => {
+    const li = document.createElement('li'), text = document.createElement('span');
+    text.textContent = `${stationLabel(other)} · ${coordsOf(other)}`;
+    li.append(text, smallButton("Back to the list's location", () => placeBack(other)));
+    return li;
+  }));
+}
+function choosePlace(s) {
+  placeStation = loggedStation(s).id;
+  $('places-status').textContent = '';
+  renderPlaces();
+}
+function savePlace() {
+  const say = text => { $('places-status').textContent = text; };
+  const s = stations.find(other => other.id === placeStation);
+  if (!s) { say('Choose a station from the list first.'); return; }
+  const place = readPlace($('places-place').value);
+  if (!place) { say('The location is not clear: paste two numbers (25.5489, 84.6626) or a Google Maps link.'); return; }
+  if (!setPlace(s, place)) { say('Not saved: the phone has no room for it.'); return; }
+  $('places-place').value = '';
+  say(`${stationLabel(s)} is now at ${coordsOf(place)}.`);
+  renderPlaces();
+}
+function placeBack(s) {
+  if (!setPlace(s, null)) { $('places-status').textContent = 'Not saved: the phone has no room for it.'; return; }
+  $('places-status').textContent = `${stationLabel(s)} is back at the list's location.`;
+  renderPlaces();
+}
+
 function readMyRoutes() {
   return readSaved(MY_ROUTES_KEY)
     .filter(r => r && typeof r.name === 'string' && r.name.trim() && Array.isArray(r.ids) && r.ids.length >= 2 && r.ids.every(id => typeof id === 'string'))
@@ -1184,21 +1308,21 @@ function deleteMine(s) {
   if (replaceMine(myStations.filter(other => other !== s))) say(`${stationLabel(s)} deleted.`);
 }
 
-// The phone's position into the Location box, to be checked before Save.
-function useMyPlace() {
-  const say = text => { $('mine-status').textContent = text; };
+// The phone's position into a Location box, to be checked before it is saved; "next" says what to do then.
+function fillHere(boxId, say, next) {
   const geo = navigator.geolocation;
   if (!geo) { say('This phone gives no location here. Paste the location instead.'); return; }
   say('Finding your location...');
   geo.getCurrentPosition(p => {
     const {latitude: lat, longitude: lon, accuracy} = p.coords, within = Math.round(accuracy);
-    $('mine-place').value = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    $(boxId).value = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
     say(accuracy > PLACE_ACCURACY
       ? `Your location (±${within} m) is in the Location box, but it may be off by that much. Wait under the open sky and tap Use my location again, or paste the location.`
-      : `Your location (±${within} m) is in the Location box. Type the name, then tap Save station.`);
+      : `Your location (±${within} m) is in the Location box. ${next}`);
   }, () => say('Your location was not found. Turn on the GPS and allow location for the app, or paste the location.'),
   {enableHighAccuracy: true, timeout: 30000, maximumAge: 0});
 }
+function useMyPlace() { fillHere('mine-place', text => { $('mine-status').textContent = text; }, 'Type the name, then tap Save station.'); }
 
 // The route by hand: its stations in order, each with ↑ ↓ ✕.
 function renderHand() {
@@ -1426,7 +1550,7 @@ async function loadStations() {
     const rows = await r.json(), osmRows = await osmResponse.json();
     const catalog = parseStations(rows, 'DataMeet + project fallback');
     const osmCatalog = parseStations(osmRows, 'OpenStreetMap');
-    useStations(combineStations(catalog, osmCatalog));
+    useLists(catalog, osmCatalog);
     stationListsLoaded = true;
     edgeGraph = null;   // links were filtered by the stations known when the graph was built
     restoreRoute();
@@ -1681,7 +1805,45 @@ function showLiveStop(now) {
     card.textContent = `Stopped now: ${liveStop.where} — since ${fmt(liveStop.start)} (${stoodFor()} min)`;
     card.hidden = false;
   }
+  showHere();
   showClockLog();
+}
+
+// "<station> is here": while the train stands and the line above names a station, that station can be put where the
+// phone is (the one logged, for an OpenStreetMap twin), with Undo while the train stands there.
+let hereUndo = null;
+function showHere() {
+  if (!liveStop?.station) {
+    $('here-row').hidden = true;
+    $('here-undo').hidden = true;
+    $('here-status').textContent = '';
+    hereUndo = null;
+    return;
+  }
+  $('here-button').textContent = `${loggedStation(liveStop.station).name} is here`;
+  $('here-row').hidden = false;
+}
+function placeHere() {
+  const say = text => { $('here-status').textContent = text; };
+  if (!liveStop?.station) return;
+  const s = loggedStation(liveStop.station), p = latestPosition;
+  if (!p || !(Date.now() - p.timestamp <= 60000)) { say('No recent GPS fix: wait for one, then tap again.'); return; }
+  const within = Math.round(p.coords.accuracy);
+  if (!(p.coords.accuracy <= PLACE_ACCURACY)) { say(`Wait for a better GPS fix (±${within} m) before setting the station here.`); return; }
+  // What Undo puts back: the location changed before, the user's own station's, or (none) the list's.
+  const before = places[s.id] || (s.source === MY_SOURCE ? {lat: s.lat, lon: s.lon} : null);
+  if (!setPlace(s, {lat: p.coords.latitude, lon: p.coords.longitude})) { say('Not saved: the phone has no room for it.'); return; }
+  hereUndo = {id: s.id, before};
+  $('here-undo').hidden = false;
+  say(`${stationLabel(s)} is now here (±${within} m).`);
+}
+function undoHere() {
+  const s = hereUndo && stations.find(other => other.id === hereUndo.id);
+  if (!s) return;
+  if (!setPlace(s, hereUndo.before)) { $('here-status').textContent = 'Not saved: the phone has no room for it.'; return; }
+  hereUndo = null;
+  $('here-undo').hidden = true;
+  $('here-status').textContent = `${stationLabel(s)} is back where it was.`;
 }
 
 function processPosition(p) {
@@ -1764,8 +1926,8 @@ function processPosition(p) {
   liveStop = null;
   if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
     const near = state[stationKey(nearest.s)];
-    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start};
-    else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start};
+    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start, station: nearest.s};
+    else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start, station: nearest.s};
   }
   showLiveStop(t);
   if (index != null) showRoutePosition(p, index);
@@ -2270,6 +2432,13 @@ for (const page of PAGES) {
   $('menu-' + page).onclick = () => openPage(page);
   $('back-' + page).onclick = closePage;
 }
+$('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+$('here-button').onclick = placeHere;
+$('here-undo').onclick = undoHere;
+stationSuggestions('places-station', 'places-station-options', () => { placeStation = null; renderPlaces(); }, choosePlace);
+$('places-here').onclick = () => fillHere('places-place', text => { $('places-status').textContent = text; }, 'Tap Save location.');
+$('places-save').onclick = savePlace;
+$('places-back').onclick = () => { const s = stations.find(other => other.id === placeStation); if (s) placeBack(s); };
 $('mine-open').onclick = () => openPage('mine');
 $('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); };
 $('set-mail').onchange = () => setTrainType('mail');
@@ -2358,7 +2527,7 @@ try {
     const data = JSON.parse(cached);
     const catalog = parseStations(data.catalog, 'DataMeet + project fallback');
     const osmCatalog = parseStations(data.osm, 'OpenStreetMap');
-    useStations(combineStations(catalog, osmCatalog));
+    useLists(catalog, osmCatalog);
     // Not marked as loaded: this is the list an earlier version saved. The list this version ships is still read
     // below, or an update would never bring its new stations.
     dataStatus(`Saved station list ready: DataMeet/project ${catalog.length} + OSM ${osmCatalog.length} stations`, false);
@@ -2367,7 +2536,7 @@ try {
     if (legacy) {
       const rows = JSON.parse(legacy);
       const catalog = parseStations(rows, 'DataMeet + project fallback');
-      useStations(catalog);
+      useLists(catalog, []);
       dataStatus(`Saved station list ready: DataMeet/project ${catalog.length}; OSM update pending`, false);
     }
   }
