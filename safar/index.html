@@ -523,6 +523,13 @@ function openPage(name) {
   window.scrollTo?.(0, 0);
 }
 function closePage() { showScreen(screenNow); }
+// The phone's Back button: the Android side asks here first. It closes the menu, then a page (true: done here);
+// otherwise it is the phone's own.
+window.safarBack = () => {
+  if ($('menu').hidden === false) { closeMenu(); return true; }
+  if (PAGES.some(page => $('page-' + page).hidden === false)) { closePage(); return true; }
+  return false;
+};
 function hasSavedRoute() {
   try { return Array.isArray(JSON.parse(localStorage.getItem(ROUTE_KEY) || 'null')?.route); } catch (e) { return false; }
 }

@@ -21,6 +21,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
@@ -63,6 +64,21 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafarBufferPlugin.class);
         registerPlugin(SafarFilesPlugin.class);
         super.onCreate(savedInstanceState);
+        // The phone's Back closes the page's menu or one of its pages first (the page says whether it did one);
+        // otherwise it does what it always does.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = getBridge() == null ? null : getBridge().getWebView();
+                if (webView == null) {
+                    passBack(this);
+                    return;
+                }
+                webView.evaluateJavascript("window.safarBack ? window.safarBack() === true : false", result -> {
+                    if (!"true".equals(result)) passBack(this);
+                });
+            }
+        });
         LocalBroadcastManager.getInstance(this).registerReceiver(fixReceiver, new IntentFilter(FIX_BROADCAST));
         keepPageAlive();
         JobScheduler scheduler = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
@@ -148,6 +164,13 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+    }
+
+    /** Back as the phone does it without this app's own handling. */
+    private void passBack(OnBackPressedCallback callback) {
+        callback.setEnabled(false);
+        getOnBackPressedDispatcher().onBackPressed();
+        callback.setEnabled(true);
     }
 
     @Override

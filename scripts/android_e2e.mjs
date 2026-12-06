@@ -839,6 +839,17 @@ async function main() {
   shot('about');
   await tap(page, '#back-about');
   await sleep(500);
+  // The phone's Back closes the menu, then a page, and the app stays open.
+  await tap(page, '#menu-open');
+  await sleep(700);
+  shell('input keyevent 4');
+  await sleep(1000);
+  const menuClosed = await page.run(`return document.getElementById('menu').hidden;`);
+  await openFromMenu('settings');
+  shell('input keyevent 4');
+  await sleep(1000);
+  const pageClosed = await page.run(`return document.getElementById('page-settings').hidden && !document.getElementById('main-screen').hidden;`);
+  check(menuClosed === true && pageClosed === true, "the phone's Back closes the menu and a page", JSON.stringify({menuClosed, pageClosed}));
   const backAtMain = await page.run(`return [document.getElementById('main-screen').hidden, ...['settings', 'profile', 'mine', 'theme', 'update', 'about']
     .map(name => document.getElementById('page-' + name).hidden)];`);
   check(backAtMain.join() === 'false,true,true,true,true,true,true', 'Back returns to the screen the page was opened from', backAtMain.join());

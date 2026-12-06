@@ -2261,6 +2261,16 @@ const stationFetcher = (rows, osmRows = []) => async url => ({
   withMenu.elements['menu-about'].onclick();
   withMenu.elements['back-about'].onclick();
   assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  // The phone's Back button (the Android side asks the page first): it closes the menu, then the page, and is
+  // otherwise the phone's own.
+  withMenu.elements['menu-open'].onclick();
+  assert.equal(withMenu.context.window.safarBack(), true);
+  assert.equal(withMenu.elements.menu.hidden, true);
+  withMenu.elements['menu-open'].onclick();
+  withMenu.elements['menu-theme'].onclick();
+  assert.equal(withMenu.context.window.safarBack(), true);
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  assert.equal(withMenu.context.window.safarBack(), false);
   // The full-screen clock has no menu button.
   assert.match(html, /body\.clockmode #menu-open\{display:none\}/);
 
