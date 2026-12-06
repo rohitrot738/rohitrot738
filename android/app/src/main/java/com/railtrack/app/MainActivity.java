@@ -68,8 +68,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafarFilesPlugin.class);
         super.onCreate(savedInstanceState);
         // The phone's Back closes the page's menu or one of its pages first (the page says whether it did one);
-        // otherwise it does what it always does. As a gesture it comes through the dispatcher; as a key, see
-        // dispatchKeyEvent.
+        // otherwise it does what it always does. On Android 13 and later it comes here, through Android's back
+        // callback (the manifest asks for that, and Android 16 does it for every app made for it); on older Android it
+        // comes as a key, see dispatchKeyEvent.
         backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -165,8 +166,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * The Back key goes to the focused view first, the page's WebView, and does not reach the dispatcher above: it is
-     * taken here, before the views.
+     * On Android 12 and earlier Back comes as a key, which goes to the focused view first, the page's WebView, and does
+     * not reach the callback above: it is taken here, before the views. (From Android 13 on, Android hands Back to the
+     * callback before any view sees the key.)
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
