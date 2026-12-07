@@ -51,4 +51,17 @@ public class UpdateVersionsTest {
         assertFalse(UpdateVersions.trustedUrl("https://example.com/Suffer-Sathi-7.apk", 7));
         assertFalse(UpdateVersions.trustedUrl(null, 7));
     }
+
+    @Test
+    public void trustsTheReleasesRepositorysReleaseOfTheVersion() {
+        String good = "https://github.com/rohitrot738/safar-saathi-releases/releases/download/v100160/Suffer-Sathi-100160.apk";
+        assertEquals(good, UpdateVersions.releaseApkUrl(100160));
+        assertTrue(UpdateVersions.trustedUrl(good, 100160));
+        assertFalse(UpdateVersions.trustedUrl(good, 100161));
+        assertFalse(UpdateVersions.trustedUrl(good.replace("/v100160/", "/v100159/"), 100160));
+        assertFalse(UpdateVersions.trustedUrl(good.replace("rohitrot738/safar-saathi-releases", "someone/safar-saathi-releases"), 100160));
+        assertEquals("https://github.com/rohitrot738/safar-saathi-releases/releases/latest/download/version.txt",
+            UpdateVersions.LATEST_VERSION_URL);
+        assertTrue(UpdateVersions.trustedUrl("https://github.com/rohitrot738/rohitrot738/releases/download/suffer-sathi-updates/Suffer-Sathi-7.apk", 7));
+    }
 }

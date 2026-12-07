@@ -9,8 +9,17 @@ release requires uninstalling the old debug APK (which removes local app data).
 Subsequent signed releases use the same application ID and signing key, so
 Android can install them over the existing app after the user confirms.
 
-The app updates itself the way Share Scan does. When it is opened it looks at
-the fixed GitHub update release; if that carries a newer version it asks, then
+The app updates itself the way Share Scan does. When it is opened it reads
+`version.txt` of the latest release of `rohitrot738/safar-saathi-releases` (a
+public repository of releases only, one release `v<versionCode>` per version
+with its APK), through github.com's download link: unlike GitHub's API, that
+has no limit of 60 requests an hour for each network address, which many phones
+share on mobile networks. When that cannot be read it asks the API for the fixed
+update release of this repository, as versions before it do. Each new version
+is published to both (the releases repository needs the `RELEASES_TOKEN`
+secret: a fine-grained token with Contents read and write on that repository
+only). Keep publishing to both until the old versions have updated; only then
+can this repository be made private. If a newer version is offered it asks, then
 downloads the APK with Android's download manager (the download carries on
 with the app closed), checks that the file is this app at that version, and
 hands it to the system installer. Android asks the user to confirm each

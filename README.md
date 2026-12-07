@@ -8,7 +8,7 @@ The app works without internet: the station and route data ship inside the APK. 
 
 The latest signed APK is always here:
 
-**[Download the latest Safar Saathi](https://github.com/rohitrot738/rohitrot738/releases/tag/suffer-sathi-updates)**
+**[Download the latest Safar Saathi](https://github.com/rohitrot738/safar-saathi-releases/releases/latest)**
 
 Install the file named in the release notes (`Suffer-Sathi-<version>.apk`: the update files keep the app's first spelling, which every installed copy looks for). Once installed, the app tells you about new versions and downloads and installs them from inside the app; Android asks you to confirm each time.
 

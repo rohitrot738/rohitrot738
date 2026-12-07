@@ -217,3 +217,40 @@ jobs:
           printf 'versionCode: %s\n\nDownload **%s** and confirm installation to update.\n' \
             "$APP_VERSION_CODE" "$apk" > "$RUNNER_TEMP/release-notes"
           gh release edit "$tag" --title "Safar Saathi updates" --notes-file "$RUNNER_TEMP/release-notes" --latest=false
+
+      # Each new version also goes to the releases repository, as a release of its own (v<versionCode>) with its APK
+      # and version.txt; versions of the app from now on read the latest one there (UpdateVersions.RELEASES), which
+      # needs no GitHub API. The update release above stays for versions from before, until they have updated.
+      - name: Publish update to the releases repository
+        if: steps.update-version.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES: rohitrot738/safar-saathi-releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::RELEASES_TOKEN is not set: this version is only in the update release of this repository."
+            exit 0
+          fi
+          APP_VERSION_CODE="$((100000 + GITHUB_RUN_NUMBER))"
+          tag="v${APP_VERSION_CODE}"
+          apk="Suffer-Sathi-${APP_VERSION_CODE}.apk"
+          dir="$RUNNER_TEMP/releases-repo"
+          mkdir -p "$dir"
+          cp android/app/build/outputs/apk/release/app-release.apk "$dir/$apk"
+          printf 'versionCode: %s\n' "$APP_VERSION_CODE" > "$dir/version.txt"
+          if draft="$(gh release view "$tag" -R "$RELEASES" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            # Already there (a run done again); one left a draft is put out now, its files being in.
+            if [[ "$draft" == true ]]; then
+              gh release upload "$tag" -R "$RELEASES" "$dir/$apk" "$dir/version.txt" --clobber
+              gh release edit "$tag" -R "$RELEASES" --draft=false --latest
+            fi
+            exit 0
+          fi
+          printf 'versionCode: %s\n\nDownload **%s** and confirm installation to update.\n' \
+            "$APP_VERSION_CODE" "$apk" > "$dir/notes"
+          # A draft until both files are in, so the latest release never lacks its version.txt or APK.
+          gh release create "$tag" -R "$RELEASES" --draft --title "Safar Saathi $APP_VERSION_CODE" \
+            --notes-file "$dir/notes" "$dir/$apk" "$dir/version.txt"
+          gh release edit "$tag" -R "$RELEASES" --draft=false --latest

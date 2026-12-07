@@ -14,6 +14,20 @@ final class UpdateVersions {
      * must keep updating across the rename. Update APKs are only ever taken from its fixed update release.
      */
     static final String[] REPOSITORIES = {"rohitrot738/safar-sathi", "rohitrot738/rohitrot738"};
+    /**
+     * Where new versions are published from now on: a public repository of releases only, one release per version
+     * (tagged v<code>) carrying its APK and version.txt ("versionCode: <code>"). The app reads version.txt of the
+     * latest release through github.com's download link, which, unlike GitHub's API, has no limit of 60 requests an
+     * hour for each network address (many phones share one on mobile networks). The code repository can then be made
+     * private; the update release in it (above) stays the way for versions from before this one.
+     */
+    static final String RELEASES = "rohitrot738/safar-saathi-releases";
+    static final String LATEST_VERSION_URL = "https://github.com/" + RELEASES + "/releases/latest/download/version.txt";
+
+    /** Where version [code]'s APK is in the releases repository. */
+    static String releaseApkUrl(long code) {
+        return "https://github.com/" + RELEASES + "/releases/download/v" + code + "/" + apkName(code);
+    }
 
     static long parse(String body) throws IOException {
         Matcher match = VERSION.matcher(body);
@@ -44,8 +58,9 @@ final class UpdateVersions {
         return value > Integer.MAX_VALUE ? 0 : value;
     }
 
-    /** True only for version [code]'s APK in this repository's update release. */
+    /** True only for version [code]'s APK in its release of the releases repository or this repository's update release. */
     static boolean trustedUrl(String url, long code) {
+        if (releaseApkUrl(code).equals(url)) return true;
         for (String repository : REPOSITORIES) {
             String expected = "https://github.com/" + repository + "/releases/download/suffer-sathi-updates/" + apkName(code);
             if (expected.equals(url)) return true;
