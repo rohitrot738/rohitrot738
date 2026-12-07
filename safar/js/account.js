@@ -1,0 +1,131 @@
+// ---- The account: a Google sign-in and a free trial of 7 days, then a subscription. A new journey (Start) needs
+// one of the two; a journey going on is never stopped, and the log, the CSV and everything else stay open.
+//
+// The trial starts when the account is first signed in, at the time the server takes (Firestore's rules let a new
+// record in only with a start within 5 minutes of the server's own clock; see firestore.rules), so neither a phone
+// clock put back nor the app installed again starts it anew. What the server said is kept on the phone, so the app
+// works without a network on the train; it asks again once a day when it can. A subscription is a paidUntil the
+// server writes (the app cannot); it comes with the payments.
+//
+// Only the signed Android app asks for it: the web page and test builds (debug, signed with another key, where Google's
+// sign-in cannot work) have no account and are not held back.
+const ACCOUNT_KEY = 'safar-account', TRIAL_DAYS = 7, DAY_MS = 86400000, ACCOUNT_RECHECK = DAY_MS;
+const ACCOUNT_COLLECTION = 'safar_users';
+let account = readAccount();
+let accountRequired = false, accountBusy = false;
+
+function readAccount() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ACCOUNT_KEY) || 'null');
+    return saved && typeof saved.uid === 'string' && Number.isFinite(saved.trialStart) ? saved : null;
+  } catch (e) { console.warn('Not read: ' + ACCOUNT_KEY, e); return null; }
+}
+function saveAccount(next) {
+  account = next;
+  try { if (next) localStorage.setItem(ACCOUNT_KEY, JSON.stringify(next)); else localStorage.removeItem(ACCOUNT_KEY); }
+  catch (e) { console.warn('Account not saved', e); }
+}
+// The time as the app counts it for the trial: the phone's, but never before a time it has already seen, so that
+// putting the clock back does not bring days back.
+function accountNow() {
+  const now = Date.now();
+  return account && Number.isFinite(account.seenAt) && account.seenAt > now ? account.seenAt : now;
+}
+function trialEnd(a = account) { return a ? a.trialStart + TRIAL_DAYS * DAY_MS : 0; }
+function accessUntil(a = account) { return a ? Math.max(trialEnd(a), Number(a.paidUntil) || 0) : 0; }
+function accessOk() { return !accountRequired || (!!account && accountNow() < accessUntil()); }
+function daysLeft(until) { return Math.max(0, Math.ceil((until - accountNow()) / DAY_MS)); }
+
+// What the account says, for the Account page and the line under Start.
+function accountText() {
+  if (!account) return 'Not signed in. Sign in with Google to start a journey: the first 7 days are free.';
+  const who = account.email || account.name || 'your Google account';
+  const paid = Number(account.paidUntil) || 0;
+  if (paid > accountNow()) return `Signed in as ${who}. Subscription until ${new Date(paid).toLocaleDateString('en-IN')}.`;
+  const left = daysLeft(trialEnd());
+  if (left > 0) return `Signed in as ${who}. Free trial: ${left} ${left === 1 ? 'day' : 'days'} left.`;
+  return `Signed in as ${who}. The free trial has ended: a subscription is needed to start a new journey. Your log and CSV stay open.`;
+}
+function renderAccount(status) {
+  $('account-state').textContent = accountText();
+  $('account-signin').hidden = !!account;
+  $('account-signout').hidden = !account;
+  $('account-check').hidden = !account;
+  if (status !== undefined) $('account-status').textContent = status;
+  const line = $('account-line');
+  line.hidden = !accountRequired;
+  line.textContent = accountRequired ? accountText() : '';
+}
+
+// Asks the server: the signed-in user (or, with signIn, Google's sign-in first) and its record, which is made with
+// the trial's start the first time. Answers what to tell the user.
+async function refreshAccount({signIn = false} = {}) {
+  const auth = nativePlugin('FirebaseAuthentication'), db = nativePlugin('FirebaseFirestore');
+  if (!auth || !db) return 'Signing in works in the Android app.';
+  if (accountBusy) return 'Please wait…';
+  accountBusy = true;
+  try {
+    const user = signIn ? (await auth.signInWithGoogle())?.user : (await auth.getCurrentUser())?.user;
+    if (!user?.uid) {
+      if (!signIn) saveAccount(null);
+      return signIn ? 'Not signed in.' : '';
+    }
+    const reference = `${ACCOUNT_COLLECTION}/${user.uid}`;
+    let data = (await db.getDocument({reference}))?.snapshot?.data;
+    if (!data) {
+      await db.setDocument({reference, data: {trialStart: Date.now()}});
+      data = (await db.getDocument({reference}))?.snapshot?.data;
+    }
+    const trialStart = Number(data?.trialStart);
+    if (!Number.isFinite(trialStart)) throw new Error('The account record has no trial start');
+    const now = Date.now();
+    saveAccount({uid: user.uid, email: user.email || '', name: user.displayName || '', trialStart,
+      paidUntil: Number(data.paidUntil) || 0, checkedAt: now, seenAt: Math.max(now, account?.seenAt || 0)});
+    return signIn ? 'Signed in.' : 'Checked just now.';
+  } catch (e) {
+    console.warn('Account not reached', e);
+    const text = String(e?.message || e);
+    if (/cancel/i.test(text)) return 'Sign-in was cancelled.';
+    if (/permission|denied/i.test(text)) return "The server did not take it: is the phone's date and time right?";
+    return account ? 'Could not check now (no network?): the saved account is in use.' : 'Could not sign in: is the phone online?';
+  } finally {
+    accountBusy = false;
+  }
+}
+
+async function signInAccount() {
+  $('account-status').textContent = 'Signing in…';
+  renderAccount(await refreshAccount({signIn: true}));
+}
+async function checkAccount() {
+  $('account-status').textContent = 'Checking…';
+  renderAccount(await refreshAccount());
+}
+async function signOutAccount() {
+  if (tracking) { renderAccount('Press Stop before signing out.'); return; }
+  try { await nativePlugin('FirebaseAuthentication')?.signOut(); } catch (e) { console.warn('Sign-out failed', e); }
+  saveAccount(null);
+  renderAccount('Signed out.');
+}
+
+// Start pressed: false (and the Account page opened, saying why) when no new journey may begin.
+function accountAllowsStart() {
+  if (accessOk()) return true;
+  renderAccount(account ? 'The free trial has ended: a subscription is needed to start a new journey.'
+    : 'Sign in with Google to start a journey: the first 7 days are free.');
+  openPage('account');
+  return false;
+}
+
+// When the page opens: is this the signed Android app with sign-in in it? Then the account is shown, a time seen is
+// kept, and the server asked again when a day has gone by. Without an account the Account page opens by itself.
+async function initAccount() {
+  let info = null;
+  try { info = await nativePlugin('SafarBuffer')?.appInfo?.(); } catch (e) { info = null; }
+  accountRequired = !!(info && info.debug === false && nativePlugin('FirebaseAuthentication') && nativePlugin('FirebaseFirestore'));
+  if (account) saveAccount({...account, seenAt: Math.max(Date.now(), account.seenAt || 0)});
+  renderAccount();
+  if (!accountRequired) return;
+  if (!account && !tracking) openPage('account');
+  if (!account || Date.now() - (account.checkedAt || 0) > ACCOUNT_RECHECK) renderAccount(await refreshAccount());
+}

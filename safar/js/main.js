@@ -1,4 +1,4 @@
-$('start').onclick = () => start();
+$('start').onclick = () => { if (accountAllowsStart()) start(); };
 // What the page missed is read first, so stopping does not lose it.
 $('stop').onclick = () => (tracking && fixBuffer?.drain ? drainFixes().then(stop, stop) : stop());
 // Back on screen, and every 5 seconds while it is running: read whatever was missed.
@@ -42,6 +42,9 @@ $('set-mail').onchange = () => setTrainType('mail');
 $('set-goods').onchange = () => setTrainType('goods');
 $('profile-save').onclick = saveProfile;
 $('update-check').onclick = checkUpdate;
+$('account-signin').onclick = signInAccount;
+$('account-check').onclick = checkAccount;
+$('account-signout').onclick = signOutAccount;
 showVersion();
 applyTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })());
 showProfile();
@@ -204,4 +207,5 @@ try {
 }
 restoreRoute();
 showScreen(route || tracking || hasSavedRoute() ? 'main' : 'route');
+initAccount();
 

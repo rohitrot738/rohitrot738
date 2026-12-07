@@ -83,6 +83,8 @@ public class SafarBufferPlugin extends Plugin {
             JSObject result = new JSObject();
             result.put("versionName", info.versionName);
             result.put("versionCode", AppUpdate.installedCode(getContext()));
+            // A test build: signed with another key, so it has no Google sign-in and no account is asked of it.
+            result.put("debug", AppUpdate.debuggable(getContext()));
             call.resolve(result);
         } catch (Exception e) {
             call.reject("The version could not be read", e);

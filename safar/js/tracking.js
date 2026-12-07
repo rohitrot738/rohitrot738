@@ -107,7 +107,8 @@ async function loadStations() {
     stationListsLoaded = true;
     edgeGraph = null;   // links were filtered by the stations known when the graph was built
     restoreRoute();
-    if (!route && !tracking) showScreen('route');
+    // A page open meanwhile (the Account page, say) stays open: Back then leads to the route screen.
+    if (!route && !tracking) { if (PAGES.some(page => !$('page-' + page).hidden)) screenNow = 'route'; else showScreen('route'); }
     try { localStorage.setItem('safar-stations-v2', JSON.stringify({catalog: rows, osm: osmRows})); }
     catch (e) {
       console.warn('Station list not saved for offline use', e);

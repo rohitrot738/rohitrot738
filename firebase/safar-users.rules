@@ -1,0 +1,23 @@
+// Safar Saathi's account records, for Firestore's rules in the Firebase project share-scan-a8692.
+// The project's rules belong to the Share Scan app too: do not replace them with this file. In the Firebase console
+// (Firestore Database, Rules) paste only the "match /safar_users/{uid}" block below inside the existing
+// "match /databases/{database}/documents { ... }", next to the rules that are there, and press Publish.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // One record per signed-in Google account: {trialStart: milliseconds}. The app makes it once, at sign-in, with
+    // the time now; the server takes it only with a time within 5 minutes of its own clock, so a phone's clock
+    // cannot start the trial later. Nobody can change or delete it from the app. paidUntil (the subscription) is
+    // written later by the server with its own key, which these rules do not hold back.
+    match /safar_users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['trialStart'])
+        && request.resource.data.trialStart is number
+        && request.resource.data.trialStart > request.time.toMillis() - 300000
+        && request.resource.data.trialStart < request.time.toMillis() + 300000;
+      allow update, delete: if false;
+    }
+  }
+}
