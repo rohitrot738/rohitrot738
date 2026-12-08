@@ -64,14 +64,51 @@ final class AppUpdate {
 
     private AppUpdate() {}
 
-    /** The published update, or null when no update release exists yet. */
+    /**
+     * The published update, or null when no update release exists yet: from the releases repository's latest release,
+     * or, when that cannot be read, from the update release of GitHub's API as before.
+     */
     static Release fetch() throws Exception {
+        try {
+            Release latest = fetchLatest();
+            if (latest != null) return latest;
+        } catch (Exception e) {
+            Log.w(TAG, "Releases repository not read; asking GitHub's API", e);
+        }
         // The first name that answers: before the rename only the old one does, after it both do.
         for (String repository : UpdateVersions.REPOSITORIES) {
             Release release = fetch("https://api.github.com/repos/" + repository + "/releases/tags/suffer-sathi-updates");
             if (release != null) return release;
         }
         return null;
+    }
+
+    /** The latest release of the releases repository, from its version.txt; null when it has none yet. */
+    private static Release fetchLatest() throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(UpdateVersions.LATEST_VERSION_URL).openConnection();
+        connection.setRequestProperty("User-Agent", "Suffer-Sathi-Android");
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(15000);
+        // github.com answers with a redirect to the file on its download host (https to https, which is followed).
+        connection.setInstanceFollowRedirects(true);
+        try {
+            int status = connection.getResponseCode();
+            if (status == 404) return null;
+            if (status != 200) throw new IOException("version.txt HTTP " + status);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            try (InputStream input = connection.getInputStream()) {
+                byte[] buffer = new byte[1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (output.size() + count > 4096) throw new IOException("version.txt too large");
+                    output.write(buffer, 0, count);
+                }
+            }
+            long code = UpdateVersions.parse(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            return new Release(code, UpdateVersions.releaseApkUrl(code));
+        } finally {
+            connection.disconnect();
+        }
     }
 
     private static Release fetch(String api) throws Exception {
