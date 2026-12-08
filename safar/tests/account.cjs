@@ -1,6 +1,7 @@
 // The account: a Google sign-in and a free trial of 7 days that only the signed Android app asks for. Once its stages
 // are on, Start needs it; a journey going on is never stopped. Until then it only asks.
 const {vm, assert, setup, fix, flush, stationFetcher} = require('./helpers.cjs');
+const {createHash} = require('crypto');
 
 const DAY = 86400000;
 // The signed app's native side: its version (debug or not), Google's sign-in and the server's records.
@@ -92,6 +93,7 @@ module.exports = async () => {
     assert.equal(app.elements['account-signout'].hidden, false);
     const kept = JSON.parse(app.store.get('safar-account'));
     assert.equal(kept.uid, 'u1');
+    assert.equal(kept.unlimited, false, 'an account like any other');
     assert.equal(kept.trialStart, native.calls.set[0].data.trialStart);
     app.elements['back-account'].onclick();
     app.elements.start.onclick();
@@ -246,6 +248,41 @@ module.exports = async () => {
     await settle();
     assert.equal(app.store.has('safar-account'), false);
     assert.match(app.elements['account-state'].textContent, /^Not signed in/);
+  }
+
+  // The owner's account (its email's SHA-256 in ACCOUNT_UNLIMITED, whatever the letters' case): neither the trial nor
+  // the subscription holds it back, with both stages on and the trial long over; also when the app opens again.
+  {
+    const owner = {uid: 'o1', email: 'Owner@Example.com', displayName: 'Owner'};
+    const sha = createHash('sha256').update('owner@example.com').digest('hex');
+    const records = {'safar_users/o1': {trialStart: Date.now() - 30 * DAY}};
+    const native = nativeApp({signInUser: owner, records});
+    const app = setup(stationFetcher(rows), null, native.capacitor);
+    turnOn(app);
+    vm.runInContext(`ACCOUNT_UNLIMITED.push('${sha}');`, app.context);
+    await settle();
+    await app.elements['account-signin'].onclick();
+    assert.equal(app.elements['account-state'].textContent, 'Signed in as Owner@Example.com. No trial or subscription needed for this account.');
+    assert.equal(JSON.parse(app.store.get('safar-account')).unlimited, true);
+    app.elements['back-account'].onclick();
+    app.elements.start.onclick();
+    assert.equal(app.watches.length, 1, 'the owner starts a journey');
+    const again = setup(stationFetcher(rows), [['safar-account', app.store.get('safar-account')]], nativeApp({user: owner, records}).capacitor);
+    turnOn(again);
+    await settle();
+    again.elements.start.onclick();
+    assert.equal(again.watches.length, 1, 'and again after the app is opened anew');
+    // The same, signed in as someone else: held back.
+    const other = nativeApp({signInUser: ravi, records: {'safar_users/u1': {trialStart: Date.now() - 30 * DAY}}});
+    const app2 = setup(stationFetcher(rows), null, other.capacitor);
+    turnOn(app2);
+    vm.runInContext(`ACCOUNT_UNLIMITED.push('${sha}');`, app2.context);
+    await settle();
+    await app2.elements['account-signin'].onclick();
+    assert.equal(JSON.parse(app2.store.get('safar-account')).unlimited, false);
+    app2.elements['back-account'].onclick();
+    app2.elements.start.onclick();
+    assert.equal(app2.watches.length, 0);
   }
 
   // As shipped now (no stage on): the signed app only asks. Not signed in, the Account page does not open by itself
