@@ -61,11 +61,12 @@ function showNext(text, what, far = '') {
   setLine($('clock-next'), what, far);
 }
 
-// Without a route (or off it): the nearest station ahead in the direction of travel.
+// Without a route: the nearest station ahead in the direction of travel. Off the route: the same among its stations
+// that are logged (the ticked ones).
 function showAheadStation(lat, lon) {
   if (heading == null) { showNext('Next station: shown once the train moves.', 'Next: shown once the train moves.'); return; }
   let best = null;
-  for (const s of stations) {
+  for (const s of route ? route.filter(s => !skipIds.has(s.id)) : stations) {
     const d = dist(lat, lon, s.lat, s.lon);
     if (d <= NEAR || d > 80000) continue;
     const turn = Math.abs((bearing(lat, lon, s.lat, s.lon) - heading + 540) % 360 - 180);
@@ -73,7 +74,11 @@ function showAheadStation(lat, lon) {
     const score = d * (1 + turn / 40);
     if (!best || score < best.score) best = {s, d, score};
   }
-  if (!best) { showNext('Next station: none within 80 km in this direction.', 'Next: none within 80 km in this direction.'); return; }
+  if (!best) {
+    if (route) showNext('Next station: off the route, and none of its stations within 80 km in this direction.', 'Next: off the route, none of its stations ahead.');
+    else showNext('Next station: none within 80 km in this direction.', 'Next: none within 80 km in this direction.');
+    return;
+  }
   const km = `${(best.d / 1000).toFixed(2)} km`;
   showNext(`Next station (estimated from direction): ${stationLabel(best.s)}, ${km}`, `Next: ${stationLabel(best.s)}`, ` · ${km}`);
 }
@@ -404,9 +409,11 @@ function processPosition(p) {
   fillGap(p);
   const {latitude: lat, longitude: lon} = p.coords, t = p.timestamp;
   updateHeading(lat, lon);
-  // On the chosen route only its stations are logged; off it (another line, or no route) every station is.
+  // With a route only its stations are logged (the ticked ones), off it as well as on it: the route runs straight
+  // from station to station, so where the line curves the train can be kilometres off it (as out of the yard at DDU),
+  // and a station the user did not choose does not belong in the log. With no route every station is logged.
   const index = route ? routePosition(p) : null;
-  const active = index != null ? route : stations;
+  const active = route || stations;
   if (active !== lastActive) {
     const keep = activeKeys = new Set(active.map(stationKey));
     const byKey = new Map(stations.map(s => [stationKey(s), s]));

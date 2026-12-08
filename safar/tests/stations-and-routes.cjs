@@ -130,10 +130,10 @@ module.exports = async () => {
   assert.equal(routed.elements.next.textContent, 'Near a station on the route: DEHRI ON SONE (DOS), 0.00 km — estimated');
   assert.equal(lineText(routed.elements['clock-next']), 'Near: DEHRI ON SONE (DOS) · 0.00 km');
   routed.watches[0].success({coords: {latitude: 25.5, longitude: 85, accuracy: 4, speed: 10}, timestamp: 280000});
-  // Off the chosen route the tracker keeps going: the next station comes from the direction of travel.
-  assert.match(routed.elements.next.textContent, /Next station \(estimated from direction\): .+ km/);
-  const [, ahead, aheadKm] = routed.elements.next.textContent.match(/\): (.+), (\d+\.\d\d km)$/);
-  assert.equal(lineText(routed.elements['clock-next']), `Next: ${ahead} · ${aheadKm}`);
+  // Off the chosen route the tracker keeps going, and the next station is the route's next one ahead in the
+  // direction of travel (below, with the train on a bend); with none of them ahead it says so.
+  assert.equal(routed.elements.next.textContent, 'Next station: off the route, and none of its stations within 80 km in this direction.');
+  assert.equal(lineText(routed.elements['clock-next']), 'Next: off the route, none of its stations ahead.');
   await routed.elements['find-route'].onclick();
   assert.match(routed.elements['route-status'].textContent, /^Press Stop before changing the route/);
 
@@ -755,4 +755,31 @@ module.exports = async () => {
   free.watches[0].success(at(25.5560, 83.9300, 200000));
   assert.match(free.elements.next.textContent, /Next station \(estimated from direction\): .+\), \d+\.\d\d km/);
   assert.doesNotMatch(free.elements.next.textContent, /BUXAR/);
+
+  // With a route, only its ticked stations are logged, also where the train is off it. The route runs straight from
+  // station to station, and the line can curve kilometres away from that: out of the yard at DDU, a goods train on
+  // the route New DDU to Barwadih logged two cabins of the yard (ICBN, FOCM) that the route did not have. Here the
+  // line bends 4.5 km away from the straight way between two stations 10 km apart, past two cabins.
+  const curve = setup(stationFetcher([['ST1', 'Start', 25, 83], ['ST2', 'End', 25, 83.1],
+    ['CAB', 'Yard Cabin', 25.04, 83.04], ['CB2', 'Second Cabin', 25.03, 83.055]]));
+  await flush();
+  curve.context.useRoute(['ST1', 'ST2'].map(id => curve.context.searchStations(id).find(s => s.id === id)), 'Test route');
+  curve.elements.start.onclick();
+  const bend = [[25, 83], [25.04, 83.04], [25, 83.1], [25, 83.106]];
+  let curveTime = 100000, offRoute = null;
+  for (let i = 0; i < bend.length - 1; i++) {
+    const [a, b] = [bend[i], bend[i + 1]], steps = Math.ceil(curve.context.dist(a[0], a[1], b[0], b[1]) / 200);
+    for (let k = 0; k < steps; k++) {
+      // A fix every 10 seconds at 72 km/h.
+      const lat = a[0] + (b[0] - a[0]) * k / steps, lon = a[1] + (b[1] - a[1]) * k / steps;
+      curve.watches[0].success({coords: {latitude: lat, longitude: lon, accuracy: 4, speed: 20}, timestamp: curveTime += 10000});
+      // 600 m past the bend, 4 km off the straight way: heading for the second cabin and, beyond it, the end.
+      if (i === 1 && k === 3) offRoute = [curve.elements.next.textContent, lineText(curve.elements['clock-next'])];
+    }
+  }
+  curve.watches[0].success({coords: {latitude: 25, longitude: 83.106, accuracy: 4, speed: 20}, timestamp: curveTime += 10000});
+  assert.deepEqual(entriesOf(curve).map(e => e[0] + ' ' + e[1]), ['pass Start', 'pass End']);
+  // Off the route, the next station is the route's next station ahead, not a cabin it does not log.
+  const offKm = offRoute[0].match(/, (\d+\.\d\d km)$/)?.[1];
+  assert.deepEqual(offRoute, [`Next station (estimated from direction): End (ST2), ${offKm}`, `Next: End (ST2) · ${offKm}`]);
 };
