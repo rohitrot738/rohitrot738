@@ -19,15 +19,17 @@ const ACCURACY_LIMIT = 500; // m; a fix less accurate than this is not used
 const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
 const MOVE_SPEED = 0.75;    // m/s (2.7 km/h): khadi gaadi (2.7 se neeche aa chuki) itne par chal padi maani jaati hai
+const GOODS_STOP_SPEED = 0.5 / 3.6; // m/s: a goods train is stopped only at 0 km/h, as the speed dial shows it (below 0.5)
 const MIN_HALT = 15;      // sec, isse zyada ruke to "halt"
-// Mail or goods train, kept on the phone. A goods train counts as stopped only below 2.7 km/h, the speed it moves
-// off at (it crawls at walking pace where a mail train would be stopping); a mail train below 5 km/h.
+// Mail or goods train, kept on the phone. A goods train counts as stopped only at 0 km/h (it crawls at walking pace
+// where a mail train would be stopping), and moves off at 2.7 km/h, so a reading of a km/h or two from the GPS while
+// it stands does not cut a halt in two; a mail train is stopped below 5 km/h.
 const TRAIN_KEY = 'safar-train';
 let trainType = readTrainType();
 function readTrainType() {
   try { return localStorage.getItem(TRAIN_KEY) === 'goods' ? 'goods' : 'mail'; } catch (e) { return 'mail'; }
 }
-const stopSpeed = () => (trainType === 'goods' ? MOVE_SPEED : STOP_SPEED);
+const stopSpeed = () => (trainType === 'goods' ? GOODS_STOP_SPEED : STOP_SPEED);
 function setTrainType(type) {
   trainType = type === 'goods' ? 'goods' : 'mail';
   try { localStorage.setItem(TRAIN_KEY, trainType); } catch (e) { console.warn('Train type not saved', e); }

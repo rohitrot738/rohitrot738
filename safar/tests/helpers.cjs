@@ -27,6 +27,16 @@ const pageConsole = Object.assign(Object.create(console), process.env.SAFAR_LOG 
   error: (...items) => pageMessages.push(['error', items])
 });
 
+// WebCrypto's SHA-256, answered at once. Node's own answers from another thread, later than the rest of the page's
+// work that the checks wait for (they wait for the page's promises, not for time).
+const subtle = {
+  async digest(algorithm, data) {
+    assert.equal(algorithm, 'SHA-256');
+    const out = require('crypto').createHash('sha256').update(Buffer.from(data)).digest();
+    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+  }
+};
+
 function setup(fetch, saved, capacitor = null, screen = null) {
   const elements = {};
   function element() {
@@ -48,7 +58,7 @@ function setup(fetch, saved, capacitor = null, screen = null) {
     getCurrentPosition(success, error, options) { currents.push({success, error, options}); }
   };
   const context = {document, localStorage, navigator: {geolocation}, window: {Capacitor: capacitor, ...screen}, fetch, AbortController, setTimeout, clearTimeout, setInterval: (fn, ms) => { (elements.intervals ||= []).push({fn, ms}); elements.clockTick = fn; return 0; }, String,
-    console: pageConsole, Date, Math, Number, JSON, Blob, URL, confirm: () => true};
+    console: pageConsole, Date, Math, Number, JSON, Blob, URL, TextEncoder, crypto: {subtle}, confirm: () => true};
   if (separateFiles) {
     vm.createContext(context);
     for (const file of separateFiles) file.runInContext(context);

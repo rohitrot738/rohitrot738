@@ -103,8 +103,8 @@ function stationsFileName(now = new Date()) {
   const two = n => String(n).padStart(2, '0');
   return `${STATIONS_FILE}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.json`;
 }
-async function exportStations() {
-  const say = text => { $('places-file-status').textContent = text; };
+// say: tells the user what happened, under the buttons that were pressed.
+async function exportStations(say) {
   if (!Object.keys(places).length && !myStations.length && !myRoutes.length) {
     say('Nothing to save yet: no station location changed, no station of your own and no route.');
     return;

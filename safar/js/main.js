@@ -129,16 +129,21 @@ $('csv').onclick = async () => {
     csvStatus(`Could not save the CSV: ${e?.message || e}`);
   }
 };
-$('places-export').onclick = exportStations;
-$('places-import').onclick = () => { $('places-file-status').textContent = ''; $('places-file').click(); };
-$('places-file').onchange = async () => {
-  const input = $('places-file'), file = input.files?.[0];
-  if (!file) return;
-  let text;
-  try { text = await file.text(); } catch (e) { $('places-file-status').textContent = `Could not read the file: ${e?.message || e}`; return; }
-  finally { input.value = ''; }
-  $('places-file-status').textContent = importStations(text);
-};
+// Import and export ("Save to a file", "Load from a file"): on Station locations and on My stations and routes, each
+// saying what happened under its own buttons.
+for (const page of ['places', 'mine']) {
+  const input = $(page + '-file'), say = text => { $(page + '-file-status').textContent = text; };
+  $(page + '-export').onclick = () => exportStations(say);
+  $(page + '-import').onclick = () => { say(''); input.click(); };
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    let text;
+    try { text = await file.text(); } catch (e) { say(`Could not read the file: ${e?.message || e}`); return; }
+    finally { input.value = ''; }
+    say(importStations(text));
+  };
+}
 render();
 try {
   const cached = localStorage.getItem('safar-stations-v2');

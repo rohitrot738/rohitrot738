@@ -19,6 +19,9 @@
 // a journey starts whether or not anyone signed in and whatever the trial says.
 const ACCOUNT_RULES = {signInRequired: false, subscriptionRequired: false};
 const ACCOUNT_KEY = 'safar-account', TRIAL_DAYS = 7, DAY_MS = 86400000, ACCOUNT_RECHECK = DAY_MS;
+// Accounts that neither the trial nor the subscription holds back: the app owner's. Each is the SHA-256 of the
+// account's email in lower case, not the email itself, since the app and its code are public.
+const ACCOUNT_UNLIMITED = ['0ca6dd797b3382c08d4a0134f33be8955ba36b7e9420e42c83ea241a1922010e'];
 const ACCOUNT_COLLECTION = 'safar_users';
 let account = readAccount();
 let accountInApp = false, accountBusy = false;
@@ -41,7 +44,19 @@ function accountNow() {
   return account && Number.isFinite(account.seenAt) && account.seenAt > now ? account.seenAt : now;
 }
 function trialEnd(a = account) { return a ? a.trialStart + TRIAL_DAYS * DAY_MS : 0; }
-function accessUntil(a = account) { return a ? Math.max(trialEnd(a), Number(a.paidUntil) || 0) : 0; }
+function accessUntil(a = account) {
+  if (!a) return 0;
+  return a.unlimited === true ? Infinity : Math.max(trialEnd(a), Number(a.paidUntil) || 0);
+}
+// Whether an email is one of ACCOUNT_UNLIMITED (false when it cannot be worked out).
+async function unlimitedEmail(email) {
+  if (!email) return false;
+  try {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(email).trim().toLowerCase()));
+    const hex = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+    return ACCOUNT_UNLIMITED.includes(hex);
+  } catch (e) { console.warn('The email could not be checked', e); return false; }
+}
 function signInNeeded() { return ACCOUNT_RULES.signInRequired || ACCOUNT_RULES.subscriptionRequired; }
 function accessOk() {
   if (!accountInApp) return true;
@@ -57,6 +72,7 @@ function accountText() {
       : 'Not signed in. Signing in with Google will be needed later; for now journeys start without it.';
   }
   const who = account.email || account.name || 'your Google account';
+  if (account.unlimited === true) return `Signed in as ${who}. No trial or subscription needed for this account.`;
   const paid = Number(account.paidUntil) || 0;
   if (paid > accountNow()) return `Signed in as ${who}. Subscription until ${new Date(paid).toLocaleDateString('en-IN')}.`;
   const left = daysLeft(trialEnd());
@@ -103,9 +119,10 @@ async function refreshAccount({signIn = false} = {}) {
     }
     const trialStart = Number(data?.trialStart);
     if (!Number.isFinite(trialStart)) throw new Error('The account record has no trial start');
+    const unlimited = await unlimitedEmail(user.email);
     const now = Date.now();
     saveAccount({uid: user.uid, email: user.email || '', name: user.displayName || '', trialStart,
-      paidUntil: Number(data.paidUntil) || 0, checkedAt: now, seenAt: Math.max(now, account?.seenAt || 0)});
+      paidUntil: Number(data.paidUntil) || 0, unlimited, checkedAt: now, seenAt: Math.max(now, account?.seenAt || 0)});
     return signIn ? 'Signed in.' : 'Checked just now.';
   } catch (e) {
     console.warn('Account not reached', e);

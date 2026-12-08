@@ -1,5 +1,5 @@
 // Where stations stand, a slow train's station, mail or goods, and routes: found, via stations, ticks, the two screens.
-const {fs, assert, SAFAR, html, setup, rowName, lineText, rowBox, fix, flush, stationFetcher, read, glide, entriesOf} = require('./helpers.cjs');
+const {fs, assert, SAFAR, html, setup, rowName, lineText, clockTime, rowBox, fix, flush, stationFetcher, read, glide, entriesOf} = require('./helpers.cjs');
 
 module.exports = async () => {
   const database = JSON.parse(fs.readFileSync(require('path').join(SAFAR, 'stations.json'), 'utf8'));
@@ -130,10 +130,10 @@ module.exports = async () => {
   assert.equal(routed.elements.next.textContent, 'Near a station on the route: DEHRI ON SONE (DOS), 0.00 km — estimated');
   assert.equal(lineText(routed.elements['clock-next']), 'Near: DEHRI ON SONE (DOS) · 0.00 km');
   routed.watches[0].success({coords: {latitude: 25.5, longitude: 85, accuracy: 4, speed: 10}, timestamp: 280000});
-  // Off the chosen route the tracker keeps going: the next station comes from the direction of travel.
-  assert.match(routed.elements.next.textContent, /Next station \(estimated from direction\): .+ km/);
-  const [, ahead, aheadKm] = routed.elements.next.textContent.match(/\): (.+), (\d+\.\d\d km)$/);
-  assert.equal(lineText(routed.elements['clock-next']), `Next: ${ahead} · ${aheadKm}`);
+  // Off the chosen route the tracker keeps going, and the next station is the route's next one ahead in the
+  // direction of travel (below, with the train on a bend); with none of them ahead it says so.
+  assert.equal(routed.elements.next.textContent, 'Next station: off the route, and none of its stations within 80 km in this direction.');
+  assert.equal(lineText(routed.elements['clock-next']), 'Next: off the route, none of its stations ahead.');
   await routed.elements['find-route'].onclick();
   assert.match(routed.elements['route-status'].textContent, /^Press Stop before changing the route/);
 
@@ -405,8 +405,9 @@ module.exports = async () => {
   assert.match(worked.elements.status.textContent, /^Location found \(±50 m\)/);
   assert.equal(worked.elements.speed.textContent, '40');            // 56 m in 5 s
 
-  // ---- Mail or goods train. A goods train counts as stopped only below 2.7 km/h, the speed it moves off at; a mail
-  // train as before (below 5 km/h, moving off at 2.7 km/h once it has stood still). The choice is kept on the phone.
+  // ---- Mail or goods train. A goods train counts as stopped only at 0 km/h, as the speed dial shows it (below
+  // 0.5 km/h), and moves off at 2.7 km/h; a mail train as before (below 5 km/h, moving off at 2.7 km/h once it has
+  // stood still). The choice is kept on the phone.
   const typedTrip = async (type, steps) => {
     const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
     app.elements['train-' + type].onclick();
@@ -422,9 +423,16 @@ module.exports = async () => {
   assert.deepEqual(entriesOf(await typedTrip('mail', byStation)), [['halt', 'Test Station', 110000, 200000]]);
   const goodsCrawl = await typedTrip('goods', byStation);
   assert.deepEqual(entriesOf(goodsCrawl), [['pass', 'Test Station', 200000, null]]);
-  // At 2 km/h for 25 s, a goods train's halt.
-  assert.deepEqual(entriesOf(await typedTrip('goods', [[27.995, 100000, 4], [27.9999, 110000, 0.5], [27.9999, 130000, 0.5],
-    [28, 135000, 4], [28.01, 145000, 10]])), [['halt', 'Test Station', 110000, 135000]]);
+  // Crawling at 1.8 km/h for 25 s a goods train is still moving: it passes. Standing at 0 km/h for 25 s (or at
+  // 0.4 km/h, which the dial shows as 0) is its halt, and a reading of 1.8 km/h while it stands does not cut the halt
+  // in two. A fix every 10 seconds: a longer silence from one place would be taken for standing still.
+  const goodsTrip = (...middle) => typedTrip('goods', [[27.995, 100000, 4], ...middle, [28, 135000, 4], [28.01, 145000, 10]]);
+  assert.deepEqual(entriesOf(await goodsTrip([27.99985, 110000, 0.5], [27.99994, 120000, 0.5], [28.00003, 130000, 0.5])),
+    [['pass', 'Test Station', 135000, null]]);
+  const standing = speeds => goodsTrip(...speeds.map((speed, i) => [27.9999, 110000 + i * 10000, speed]));
+  assert.deepEqual(entriesOf(await standing([0, 0, 0])), [['halt', 'Test Station', 110000, 135000]]);
+  assert.deepEqual(entriesOf(await standing([0.11, 0.11, 0.11])), [['halt', 'Test Station', 110000, 135000]]);
+  assert.deepEqual(entriesOf(await standing([0, 0.5, 0])), [['halt', 'Test Station', 110000, 135000]]);
   // The choice shows by Start, is kept, and comes back when the app is opened again; anything else kept is mail.
   assert.equal(goodsCrawl.store.get('safar-train'), 'goods');
   assert.deepEqual([goodsCrawl.elements['train-mail'].className, goodsCrawl.elements['train-goods'].className], ['', 'on']);
@@ -439,6 +447,14 @@ module.exports = async () => {
   switched.elements['train-goods'].onclick();
   glide(switched, byStation.slice(3));
   assert.deepEqual(entriesOf(switched), [['halt', 'Test Station', 110000, 170000]]);
+  // Switched to goods just after a mail train moved off from a standstill (at 2.9 km/h, under 5 km/h): a crawl at
+  // 1.8 km/h is no stop for the goods train.
+  const movedOff = await typedTrip('mail', [[27.99, 100000, 10], [27.995, 110000, 0], [27.995, 120000, 0], [27.995, 130000, 0],
+    [27.9951, 135000, 0.8]]);
+  movedOff.elements['train-goods'].onclick();
+  glide(movedOff, [[27.9952, 140000, 0.5], [27.9953, 150000, 0.5], [27.9954, 160000, 0.5], [27.9955, 170000, 0.5],
+    [28, 180000, 10], [28.01, 190000, 10]]);
+  assert.deepEqual(entriesOf(movedOff), [['halt', 'On the way (0.56 km from Test Station)', 110000, 135000], ['pass', 'Test Station', 180000, null]]);
 
   // Son Nagar Flyover Cabin (FOCS) is found by name and code, and a route down the Garhwa Road line passes it.
   assert.equal(firstOption('FOCS'), 'SON NAGAR FLYOVER CABIN (FOCS)');
@@ -755,4 +771,64 @@ module.exports = async () => {
   free.watches[0].success(at(25.5560, 83.9300, 200000));
   assert.match(free.elements.next.textContent, /Next station \(estimated from direction\): .+\), \d+\.\d\d km/);
   assert.doesNotMatch(free.elements.next.textContent, /BUXAR/);
+
+  // With a route, only its ticked stations are logged, also where the train is off it. The route runs straight from
+  // station to station, and the line can curve kilometres away from that: out of the yard at DDU, a goods train on
+  // the route New DDU to Barwadih logged two cabins of the yard (ICBN, FOCM) that the route did not have. Here the
+  // line bends 4.5 km away from the straight way between two stations 10 km apart, past two cabins.
+  const curve = setup(stationFetcher([['ST1', 'Start', 25, 83], ['ST2', 'End', 25, 83.1],
+    ['CAB', 'Yard Cabin', 25.04, 83.04], ['CB2', 'Second Cabin', 25.03, 83.055]]));
+  await flush();
+  curve.context.useRoute(['ST1', 'ST2'].map(id => curve.context.searchStations(id).find(s => s.id === id)), 'Test route');
+  curve.elements.start.onclick();
+  const bend = [[25, 83], [25.04, 83.04], [25, 83.1], [25, 83.106]];
+  let curveTime = 100000, offRoute = null;
+  for (let i = 0; i < bend.length - 1; i++) {
+    const [a, b] = [bend[i], bend[i + 1]], steps = Math.ceil(curve.context.dist(a[0], a[1], b[0], b[1]) / 200);
+    for (let k = 0; k < steps; k++) {
+      // A fix every 10 seconds at 72 km/h.
+      const lat = a[0] + (b[0] - a[0]) * k / steps, lon = a[1] + (b[1] - a[1]) * k / steps;
+      curve.watches[0].success({coords: {latitude: lat, longitude: lon, accuracy: 4, speed: 20}, timestamp: curveTime += 10000});
+      // 600 m past the bend, 4 km off the straight way: heading for the second cabin and, beyond it, the end.
+      if (i === 1 && k === 3) offRoute = [curve.elements.next.textContent, lineText(curve.elements['clock-next'])];
+    }
+  }
+  curve.watches[0].success({coords: {latitude: 25, longitude: 83.106, accuracy: 4, speed: 20}, timestamp: curveTime += 10000});
+  assert.deepEqual(entriesOf(curve).map(e => e[0] + ' ' + e[1]), ['pass Start', 'pass End']);
+  // Off the route, the next station is the route's next station ahead, not a cabin it does not log.
+  const offKm = offRoute[0].match(/, (\d+\.\d\d km)$/)?.[1];
+  assert.deepEqual(offRoute, [`Next station (estimated from direction): End (ST2), ${offKm}`, `Next: End (ST2) · ${offKm}`]);
+
+  // Stops on the way within 300 m of where the first of them was, one after another, are one entry, mail or goods:
+  // a train standing at a signal and drawing up a little at a time is logged once, from its first stop to the end
+  // of its last. Here it stops 3.34 km past a halt, draws up 111 m and 278 m from there, stopping each time, and then
+  // stops again 445 m from the first stop: a new entry.
+  const drawingUp = [[28.02, 100000, 10], [28.025, 150000, 10],
+    [28.03, 200000, 0], [28.03, 230000, 0], [28.03, 260000, 0], [28.0305, 265000, 3],
+    [28.031, 270000, 0], [28.031, 300000, 0], [28.031, 330000, 0], [28.0318, 335000, 3],
+    [28.0325, 340000, 0], [28.0325, 370000, 0], [28.0325, 400000, 0], [28.0332, 405000, 3],
+    [28.034, 410000, 0], [28.034, 440000, 0], [28.034, 470000, 0], [28.035, 475000, 10], [28.045, 500000, 10]];
+  const signalStops = [['halt', 'On the way (3.34 km from Halt)', 200000, 405000], ['halt', 'On the way (3.78 km from Halt)', 410000, 475000]];
+  for (const type of ['mail', 'goods']) {
+    const signal = setup(stationFetcher([['HLT', 'Halt', 28, 77]]));
+    signal.elements['train-' + type].onclick();
+    signal.elements.start.onclick();
+    signal.watches[0].success(fix(...drawingUp[0]));
+    await flush();
+    glide(signal, drawingUp.slice(1, 12));
+    // Standing at the third stop for 30 s: it shows as the one entry it joins, since its first stop.
+    assert.match(signal.elements['live-stop'].textContent, new RegExp(`^Stopped now: On the way \\(3\\.34 km from Halt\\) — since ${clockTime(200000)} `), type);
+    glide(signal, drawingUp.slice(12));
+    assert.deepEqual(entriesOf(signal), signalStops, type);
+    assert.deepEqual(signal.elements.log.children.map(card => card.children[1].textContent.split(' · ')[0]),
+      [`Stopped: ${clockTime(410000)} to ${clockTime(475000)} (1.1 min)`, `Stopped: ${clockTime(200000)} to ${clockTime(405000)} (3.4 min)`], type);
+  }
+  // Not with a stop of an earlier journey at the same place, an hour or more before.
+  const nextDay = setup(stationFetcher([['HLT', 'Halt', 28, 77]]), [['trainlog', JSON.stringify([
+    {name: 'On the way (3.34 km from Halt)', id: '', source: 'GPS', type: 'halt', arr: 100000 - 86400000, dep: 160000 - 86400000, way: true, lat: 28.03, lon: 77}])]]);
+  nextDay.elements.start.onclick();
+  nextDay.watches[0].success(fix(...drawingUp[0]));
+  await flush();
+  glide(nextDay, drawingUp.slice(1, 6));
+  assert.deepEqual(entriesOf(nextDay).map(e => e.slice(2)), [[100000 - 86400000, 160000 - 86400000], [200000, 265000]]);
 };

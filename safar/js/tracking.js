@@ -61,11 +61,12 @@ function showNext(text, what, far = '') {
   setLine($('clock-next'), what, far);
 }
 
-// Without a route (or off it): the nearest station ahead in the direction of travel.
+// Without a route: the nearest station ahead in the direction of travel. Off the route: the same among its stations
+// that are logged (the ticked ones).
 function showAheadStation(lat, lon) {
   if (heading == null) { showNext('Next station: shown once the train moves.', 'Next: shown once the train moves.'); return; }
   let best = null;
-  for (const s of stations) {
+  for (const s of route ? route.filter(s => !skipIds.has(s.id)) : stations) {
     const d = dist(lat, lon, s.lat, s.lon);
     if (d <= NEAR || d > 80000) continue;
     const turn = Math.abs((bearing(lat, lon, s.lat, s.lon) - heading + 540) % 360 - 180);
@@ -73,7 +74,11 @@ function showAheadStation(lat, lon) {
     const score = d * (1 + turn / 40);
     if (!best || score < best.score) best = {s, d, score};
   }
-  if (!best) { showNext('Next station: none within 80 km in this direction.', 'Next: none within 80 km in this direction.'); return; }
+  if (!best) {
+    if (route) showNext('Next station: off the route, and none of its stations within 80 km in this direction.', 'Next: off the route, none of its stations ahead.');
+    else showNext('Next station: none within 80 km in this direction.', 'Next: none within 80 km in this direction.');
+    return;
+  }
   const km = `${(best.d / 1000).toFixed(2)} km`;
   showNext(`Next station (estimated from direction): ${stationLabel(best.s)}, ${km}`, `Next: ${stationLabel(best.s)}`, ` · ${km}`);
 }
@@ -147,7 +152,8 @@ function showNearest(p) {
   if (nearest) $('now').textContent = `Nearest station: ${nearest.s.name} (${(nearest.d/1000).toFixed(2)} km, estimated)`;
 }
 
-function addLog(e) { log.push(e); localStorage.setItem(KEY, JSON.stringify(log)); render(); }
+function saveLog() { localStorage.setItem(KEY, JSON.stringify(log)); render(); }
+function addLog(e) { log.push(e); saveLog(); }
 
 // A fix's speed (m/s, or null when not known) into the speed record.
 function recordSpeed(t, speed) {
@@ -209,13 +215,34 @@ function topOnTheWay(e, prev) {
 }
 function stationKey(s) { return s.id || s.name + s.lat; }
 
+// Stops on the way within WAY_MERGE of where the first of them was, one after another, are one entry, for a mail
+// train and a goods train alike: a train standing at a signal and drawing up a little at a time is logged once, from
+// its first stop to the end of its last. An entry keeps the place of its first stop (way, lat, lon).
+const WAY_MERGE = 300, WAY_MERGE_GAP = 3600000; // m; and at most an hour between two stops, so not across journeys
+// The stop on the way that a stop joins: the entry just before it (the one that began last before it), when that is
+// a stop on the way within WAY_MERGE of it.
+function wayEntryFor(stop) {
+  if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) return null;
+  let prev = null;
+  for (const e of log) if (entryStart(e) <= stop.start && (!prev || entryStart(e) >= entryStart(prev))) prev = e;
+  return prev?.way && Number.isFinite(prev.lat) && Number.isFinite(prev.lon) && stop.start - prev.dep <= WAY_MERGE_GAP
+    && dist(prev.lat, prev.lon, stop.lat, stop.lon) <= WAY_MERGE ? prev : null;
+}
+
 // A stop away from a station (signal, crossing, outer), written once; only after the train has moved, so sitting
 // still before the journey is not one.
 function logWayStop(stop, name, d) {
   if (!stop.moved || loggedStops.includes(stop.start)) return;
   loggedStops.push(stop.start);
+  const joins = wayEntryFor(stop);
+  if (joins) {
+    joins.dep = Math.max(joins.dep, stop.end);
+    saveLog();
+    return;
+  }
   const place = name ? `On the way (${(d / 1000).toFixed(2)} km from ${name})` : 'On the way';
-  addLog({name: place, id: '', source: 'GPS', type: 'halt', arr: stop.start, dep: stop.end});
+  addLog({name: place, id: '', source: 'GPS', type: 'halt', arr: stop.start, dep: stop.end,
+    ...(Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? {way: true, lat: stop.lat, lon: stop.lon} : {})});
 }
 
 // Writes a station visit: a halt when the train stood near the station, otherwise a pass at its closest moment.
@@ -276,7 +303,8 @@ function decideClosed(force = false) {
 function endStop(t) {
   if (!openStop) return;
   if (t - openStop.start >= MIN_HALT * 1000) {
-    const stop = {start: openStop.start, end: t, moved: openStop.moved};
+    const stop = {start: openStop.start, end: t, moved: openStop.moved,
+      ...(Number.isFinite(openStop.lat) ? {lat: openStop.lat, lon: openStop.lon} : {})};
     // The stop belongs to the nearest station within SLOW_REACH that spans it (owner): as a slow train's station, or
     // one the train has halted at.
     let owner = null;
@@ -404,9 +432,11 @@ function processPosition(p) {
   fillGap(p);
   const {latitude: lat, longitude: lon} = p.coords, t = p.timestamp;
   updateHeading(lat, lon);
-  // On the chosen route only its stations are logged; off it (another line, or no route) every station is.
+  // With a route only its stations are logged (the ticked ones), off it as well as on it: the route runs straight
+  // from station to station, so where the line curves the train can be kilometres off it (as out of the yard at DDU),
+  // and a station the user did not choose does not belong in the log. With no route every station is logged.
   const index = route ? routePosition(p) : null;
-  const active = index != null ? route : stations;
+  const active = route || stations;
   if (active !== lastActive) {
     const keep = activeKeys = new Set(active.map(stationKey));
     const byKey = new Map(stations.map(s => [stationKey(s), s]));
@@ -426,10 +456,11 @@ function processPosition(p) {
   last = {lat, lon, t};
   recordSpeed(t, speed);
 
-  // Stopping: below 5 km/h (a goods train: below 2.7 km/h, see stopSpeed); a stop of 15 seconds or more is a halt. Moving off: at 2.7 km/h once the train has stood
-  // still (below 2.7 km/h) during the stop. A train that only crawled below 5 km/h, never standing, moves off at
-  // 5 km/h: at 2.7 km/h each 15 seconds of crawling would be a halt of its own. After moving off from a standstill
-  // the train is not taken as stopping again until it is below 2.7 km/h, or has been above 5 km/h first.
+  // Stopping: below 5 km/h, a goods train only at 0 km/h (below 0.5 km/h, see stopSpeed); a stop of 15 seconds or
+  // more is a halt. Moving off: at 2.7 km/h once the train has stood still (below 2.7 km/h) during the stop. A mail
+  // train that only crawled below 5 km/h, never standing, moves off at 5 km/h: at 2.7 km/h each 15 seconds of
+  // crawling would be a halt of its own. After moving off from a standstill a mail train is not taken as stopping
+  // again until it is below 2.7 km/h, or has been above 5 km/h first (a goods train: until it is at 0 km/h).
   if (speed != null) {
     if (openStop) {
       if (speed < MOVE_SPEED) openStop.still = true;
@@ -437,8 +468,8 @@ function processPosition(p) {
         endStop(t);
         leaving = speed < stopSpeed();
       }
-    } else if (speed < (leaving ? MOVE_SPEED : stopSpeed())) {
-      openStop = {start: t, moved: heading != null, near: null, d: 0, still: speed < MOVE_SPEED};
+    } else if (speed < (leaving ? Math.min(MOVE_SPEED, stopSpeed()) : stopSpeed())) {
+      openStop = {start: t, moved: heading != null, near: null, d: 0, still: speed < MOVE_SPEED, lat, lon};
       leaving = false;
     } else if (speed >= stopSpeed()) {
       leaving = false;
@@ -481,7 +512,12 @@ function processPosition(p) {
   if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
     const near = state[stationKey(nearest.s)];
     if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start, station: nearest.s};
-    else if (openStop.moved) liveStop = {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start, station: nearest.s};
+    else if (openStop.moved) {
+      // A stop that will join the stop on the way before it shows as that one: its place, and since its first stop.
+      const joins = wayEntryFor(openStop);
+      liveStop = joins ? {where: englishName(joins.name), start: joins.arr, station: nearest.s}
+        : {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start, station: nearest.s};
+    }
   }
   showLiveStop(t);
   if (index != null) showRoutePosition(p, index);
