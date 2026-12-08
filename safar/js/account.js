@@ -64,6 +64,9 @@ async function refreshAccount({signIn = false} = {}) {
   if (!auth || !db) return 'Signing in works in the Android app.';
   if (accountBusy) return 'Please wait…';
   accountBusy = true;
+  // What was being done when it went wrong: Google's sign-in, reading the record or making it. The server refusing a
+  // read means its rules do not let the app in; refusing the new record, that the phone's clock is far off.
+  let step = 'sign-in';
   try {
     const user = signIn ? (await auth.signInWithGoogle())?.user : (await auth.getCurrentUser())?.user;
     if (!user?.uid) {
@@ -71,9 +74,12 @@ async function refreshAccount({signIn = false} = {}) {
       return signIn ? 'Not signed in.' : '';
     }
     const reference = `${ACCOUNT_COLLECTION}/${user.uid}`;
+    step = 'read';
     let data = (await db.getDocument({reference}))?.snapshot?.data;
     if (!data) {
+      step = 'create';
       await db.setDocument({reference, data: {trialStart: Date.now()}});
+      step = 'read';
       data = (await db.getDocument({reference}))?.snapshot?.data;
     }
     const trialStart = Number(data?.trialStart);
@@ -86,7 +92,13 @@ async function refreshAccount({signIn = false} = {}) {
     console.warn('Account not reached', e);
     const text = String(e?.message || e);
     if (/cancel/i.test(text)) return 'Sign-in was cancelled.';
-    if (/permission|denied/i.test(text)) return "The server did not take it: is the phone's date and time right?";
+    const offline = /network|offline|unavailable|timed? ?out|unreachable/i.test(text);
+    if (step === 'sign-in' && signIn && !offline) return `Google sign-in did not work: ${text}`;
+    if (step === 'create' && /permission|denied/i.test(text)) return "The server did not take it: is the phone's date and time right?";
+    if (/permission|denied/i.test(text)) {
+      return account ? 'The server refused the account check: the saved account is in use.'
+        : 'The server refused the account check: please try again later.';
+    }
     return account ? 'Could not check now (no network?): the saved account is in use.' : 'Could not sign in: is the phone online?';
   } finally {
     accountBusy = false;

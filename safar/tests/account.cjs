@@ -4,7 +4,7 @@ const {assert, setup, fix, flush, stationFetcher} = require('./helpers.cjs');
 
 const DAY = 86400000;
 // The signed app's native side: its version (debug or not), Google's sign-in and the server's records.
-function nativeApp({debug = false, user = null, records = {}, signInUser = null, failGet = null, failSet = null} = {}) {
+function nativeApp({debug = false, user = null, records = {}, signInUser = null, signInError = 'Sign-in cancelled by the user', failGet = null, failSet = null} = {}) {
   const calls = {signIn: 0, get: [], set: [], signOut: 0};
   let current = user;
   const plugins = {
@@ -13,7 +13,7 @@ function nativeApp({debug = false, user = null, records = {}, signInUser = null,
       getCurrentUser: async () => ({user: current}),
       signInWithGoogle: async () => {
         calls.signIn++;
-        if (!signInUser) throw new Error('Sign-in cancelled by the user');
+        if (!signInUser) throw new Error(signInError);
         current = signInUser;
         return {user: current};
       },
@@ -122,6 +122,21 @@ module.exports = async () => {
     await settle();
     await app3.elements['account-signin'].onclick();
     assert.equal(app3.elements['account-status'].textContent, "The server did not take it: is the phone's date and time right?");
+    // Reading the record refused: the server's rules do not let the app in (not the phone's clock).
+    const refused = nativeApp({signInUser: ravi, failGet: 'PERMISSION_DENIED: Missing or insufficient permissions.'});
+    const app4 = setup(stationFetcher(rows), null, refused.capacitor);
+    await settle();
+    await app4.elements['account-signin'].onclick();
+    assert.equal(app4.elements['account-status'].textContent, 'The server refused the account check: please try again later.');
+    assert.equal(refused.calls.set.length, 0);
+    assert.equal(app4.store.has('safar-account'), false);
+    // Google's sign-in itself failing (not cancelled, not offline): what it said is shown.
+    const badSetup = nativeApp({signInError: 'Developer console is not set up correctly.'});
+    const app5 = setup(stationFetcher(rows), null, badSetup.capacitor);
+    await settle();
+    await app5.elements['account-signin'].onclick();
+    assert.equal(app5.elements['account-status'].textContent, 'Google sign-in did not work: Developer console is not set up correctly.');
+    assert.equal(badSetup.calls.get.length, 0);
   }
 
   // Signed in on another phone before: the server's trial start holds, not a new one.
@@ -193,6 +208,14 @@ module.exports = async () => {
     assert.equal(app2.elements['account-state'].textContent, 'Signed in as ravi@example.com. Free trial: 6 days left.');
     app2.elements.start.onclick();
     assert.equal(app2.watches.length, 1);
+    // Refused by the server then: the saved account goes on too.
+    const refused = nativeApp({user: ravi, failGet: 'PERMISSION_DENIED: Missing or insufficient permissions.'});
+    const app3 = setup(stationFetcher(rows), [['safar-account', JSON.stringify({...saved, trialStart: Date.now() - DAY})]], refused.capacitor);
+    await settle();
+    assert.equal(app3.elements['account-status'].textContent, 'The server refused the account check: the saved account is in use.');
+    assert.ok(app3.store.has('safar-account'));
+    app3.elements.start.onclick();
+    assert.equal(app3.watches.length, 1);
   }
 
   // The phone's clock put back does not bring days back: the latest time seen counts.
