@@ -1,5 +1,5 @@
 // Stations the user adds, routes made by hand, station locations, the file for another phone, and "<station> is here".
-const {assert, setup, rowName, fix, flush, stationFetcher, glide, entriesOf} = require('./helpers.cjs');
+const {assert, html, setup, rowName, fix, flush, stationFetcher, glide, entriesOf} = require('./helpers.cjs');
 
 module.exports = async () => {
   // ---- Stations the user adds, with their location, and routes made by hand: for a station the lists do not have
@@ -577,6 +577,31 @@ module.exports = async () => {
     to.elements.start.onclick();
     await load(savedFiles[0].text);
     assert.equal(status(), 'Press Stop before loading a file.');
+
+    // The same two buttons (import and export) are on My stations and routes, where one's own stations and routes
+    // are made; each page says what happened under its own buttons.
+    const mineCard = html.match(/<section class="page" id="page-mine"[\s\S]*?<\/section>/)[0];
+    assert.match(mineCard, /<b>Import and export<\/b>[\s\S]*id="mine-export"[^>]*>Save to a file<[\s\S]*id="mine-import"[^>]*>Load from a file<[\s\S]*id="mine-file" type="file"/);
+    const saves = savedFiles.length;
+    from.context.document.getElementById('mine-export').onclick();
+    await flush();
+    assert.equal(savedFiles.length, saves + 1);
+    assert.equal(from.elements['mine-file-status'].textContent, `Saved to Download: ${savedFiles[saves].name}`);
+    assert.deepEqual(JSON.parse(savedFiles[saves].text).myRoutes, [{name: 'Home run', ids: ['TST', 'MY:a']}]);
+    const other = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]), [], capacitor);
+    await flush();
+    const mineFile = other.context.document.getElementById('mine-file');
+    let picked = 0;
+    mineFile.click = () => { picked++; };
+    other.context.document.getElementById('mine-import').onclick();
+    assert.equal(picked, 1);
+    mineFile.files = [{text: async () => savedFiles[0].text}];
+    mineFile.value = 'C:\\fakepath\\file.json';
+    await mineFile.onchange();
+    assert.equal(mineFile.value, '');
+    assert.equal(other.elements['mine-file-status'].textContent, 'Loaded 1 station location, 1 station of your own and 1 route.');
+    assert.equal(other.context.document.getElementById('places-file-status').textContent, '');
+    assert.deepEqual(other.elements['my-routes'].children.map(li => li.children[0].textContent), ['Home run · 2 stations']);
   }
 
   // ---- One tap while the train stands: when the "Stopped now" line names a station (here a stop 0.36 km past it, on

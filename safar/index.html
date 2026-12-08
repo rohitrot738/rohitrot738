@@ -94,7 +94,7 @@
 <div class="card">
   <b>Train</b>
   <label class="choice"><input type="radio" name="train" id="set-mail"> Mail: stopped below 5 km/h; moving again at 2.7 km/h once it has stood still</label>
-  <label class="choice"><input type="radio" name="train" id="set-goods"> Goods: stopped below 2.7 km/h, moving at 2.7 km/h</label>
+  <label class="choice"><input type="radio" name="train" id="set-goods"> Goods: stopped only at 0 km/h; moving again at 2.7 km/h</label>
   <div class="small">The same choice is by Start on the main screen. A stop of 15 seconds or more is a halt for both.</div>
 </div>
 <div class="card">
@@ -151,6 +151,13 @@
   <div id="my-routes-title" hidden><b>My routes</b></div>
   <ul id="my-routes"></ul>
 </details>
+<div class="card">
+  <b>Import and export</b>
+  <div class="small">"Save to a file" (export) puts your own stations, your routes and the station locations you changed in one file in the Download folder. On another phone, or after installing the app again, "Load from a file" (import) takes them in; the stations and routes already there stay.</div>
+  <button id="mine-export" class="alt" type="button">Save to a file</button><button id="mine-import" class="alt" type="button">Load from a file</button>
+  <input id="mine-file" type="file" hidden>
+  <div id="mine-file-status" class="small"></div>
+</div>
 </section>
 <section class="page" id="page-places" hidden>
 <div class="page-bar"><button id="back-places" class="alt" type="button">← Back</button><b>Station locations</b></div>
@@ -169,8 +176,8 @@
   <ul id="places-list"></ul>
 </div>
 <div class="card">
-  <b>Move them to another phone</b>
-  <div class="small">"Save to a file" puts the station locations you changed, your own stations and your routes in one file in the Download folder. On the other phone, "Load from a file" takes them in; the stations and routes already there stay.</div>
+  <b>Import and export</b>
+  <div class="small">"Save to a file" (export) puts your own stations, your routes and the station locations you changed in one file in the Download folder. On another phone, or after installing the app again, "Load from a file" (import) takes them in; the stations and routes already there stay.</div>
   <button id="places-export" class="alt" type="button">Save to a file</button><button id="places-import" class="alt" type="button">Load from a file</button>
   <input id="places-file" type="file" hidden>
   <div id="places-file-status" class="small"></div>
