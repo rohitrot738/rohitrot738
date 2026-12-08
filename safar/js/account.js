@@ -1,18 +1,27 @@
-// ---- The account: a Google sign-in and a free trial of 7 days, then a subscription. A new journey (Start) needs
-// one of the two; a journey going on is never stopped, and the log, the CSV and everything else stay open.
+// ---- The account: a Google sign-in and a free trial of 7 days, then a subscription. Once the stages below are on, a
+// new journey (Start) needs one of the two; a journey going on is never stopped, and the log, the CSV and everything
+// else stay open.
 //
 // The trial starts when the account is first signed in, at the time the server takes (Firestore's rules let a new
-// record in only with a start within 5 minutes of the server's own clock; see firestore.rules), so neither a phone
-// clock put back nor the app installed again starts it anew. What the server said is kept on the phone, so the app
-// works without a network on the train; it asks again once a day when it can. A subscription is a paidUntil the
-// server writes (the app cannot); it comes with the payments.
+// record in only with a start within 5 minutes of the server's own clock; see firebase/safar-users.rules), so neither
+// a phone clock put back nor the app installed again starts it anew. What the server said is kept on the phone, so
+// the app works without a network on the train; it asks again once a day when it can. A subscription is a paidUntil
+// the server writes (the app cannot); it comes with the payments.
 //
 // Only the signed Android app asks for it: the web page and test builds (debug, signed with another key, where Google's
 // sign-in cannot work) have no account and are not held back.
+//
+// What the account holds back comes in stages, so that nothing stops the app before it has been seen to work:
+// - signInRequired: Start needs a signed-in account. To be turned on once sign-in has worked on a real phone.
+// - subscriptionRequired: after the trial, Start needs a subscription (and so a sign-in). To be turned on with the
+//   payments: before them a subscription cannot be bought.
+// Until then the account only asks: the Account page is in the menu, the line under Start says where it stands, and
+// a journey starts whether or not anyone signed in and whatever the trial says.
+const ACCOUNT_RULES = {signInRequired: false, subscriptionRequired: false};
 const ACCOUNT_KEY = 'safar-account', TRIAL_DAYS = 7, DAY_MS = 86400000, ACCOUNT_RECHECK = DAY_MS;
 const ACCOUNT_COLLECTION = 'safar_users';
 let account = readAccount();
-let accountRequired = false, accountBusy = false;
+let accountInApp = false, accountBusy = false;
 
 function readAccount() {
   try {
@@ -33,18 +42,28 @@ function accountNow() {
 }
 function trialEnd(a = account) { return a ? a.trialStart + TRIAL_DAYS * DAY_MS : 0; }
 function accessUntil(a = account) { return a ? Math.max(trialEnd(a), Number(a.paidUntil) || 0) : 0; }
-function accessOk() { return !accountRequired || (!!account && accountNow() < accessUntil()); }
+function signInNeeded() { return ACCOUNT_RULES.signInRequired || ACCOUNT_RULES.subscriptionRequired; }
+function accessOk() {
+  if (!accountInApp) return true;
+  if (!account) return !signInNeeded();
+  return !ACCOUNT_RULES.subscriptionRequired || accountNow() < accessUntil();
+}
 function daysLeft(until) { return Math.max(0, Math.ceil((until - accountNow()) / DAY_MS)); }
 
 // What the account says, for the Account page and the line under Start.
 function accountText() {
-  if (!account) return 'Not signed in. Sign in with Google to start a journey: the first 7 days are free.';
+  if (!account) {
+    return signInNeeded() ? 'Not signed in. Sign in with Google to start a journey: the first 7 days are free.'
+      : 'Not signed in. Signing in with Google will be needed later; for now journeys start without it.';
+  }
   const who = account.email || account.name || 'your Google account';
   const paid = Number(account.paidUntil) || 0;
   if (paid > accountNow()) return `Signed in as ${who}. Subscription until ${new Date(paid).toLocaleDateString('en-IN')}.`;
   const left = daysLeft(trialEnd());
   if (left > 0) return `Signed in as ${who}. Free trial: ${left} ${left === 1 ? 'day' : 'days'} left.`;
-  return `Signed in as ${who}. The free trial has ended: a subscription is needed to start a new journey. Your log and CSV stay open.`;
+  return ACCOUNT_RULES.subscriptionRequired
+    ? `Signed in as ${who}. The free trial has ended: a subscription is needed to start a new journey. Your log and CSV stay open.`
+    : `Signed in as ${who}. The free trial has ended; subscriptions have not started yet, so journeys start as before.`;
 }
 function renderAccount(status) {
   $('account-state').textContent = accountText();
@@ -53,8 +72,8 @@ function renderAccount(status) {
   $('account-check').hidden = !account;
   if (status !== undefined) $('account-status').textContent = status;
   const line = $('account-line');
-  line.hidden = !accountRequired;
-  line.textContent = accountRequired ? accountText() : '';
+  line.hidden = !accountInApp;
+  line.textContent = accountInApp ? accountText() : '';
 }
 
 // Asks the server: the signed-in user (or, with signIn, Google's sign-in first) and its record, which is made with
@@ -130,14 +149,15 @@ function accountAllowsStart() {
 }
 
 // When the page opens: is this the signed Android app with sign-in in it? Then the account is shown, a time seen is
-// kept, and the server asked again when a day has gone by. Without an account the Account page opens by itself.
+// kept, and the server asked again when a day has gone by. Without an account, once a sign-in is needed, the Account
+// page opens by itself.
 async function initAccount() {
   let info = null;
   try { info = await nativePlugin('SafarBuffer')?.appInfo?.(); } catch (e) { info = null; }
-  accountRequired = !!(info && info.debug === false && nativePlugin('FirebaseAuthentication') && nativePlugin('FirebaseFirestore'));
+  accountInApp = !!(info && info.debug === false && nativePlugin('FirebaseAuthentication') && nativePlugin('FirebaseFirestore'));
   if (account) saveAccount({...account, seenAt: Math.max(Date.now(), account.seenAt || 0)});
   renderAccount();
-  if (!accountRequired) return;
-  if (!account && !tracking) openPage('account');
+  if (!accountInApp) return;
+  if (!account && !tracking && signInNeeded()) openPage('account');
   if (!account || Date.now() - (account.checkedAt || 0) > ACCOUNT_RECHECK) renderAccount(await refreshAccount());
 }

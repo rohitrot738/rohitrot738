@@ -1,6 +1,6 @@
-// The account: a Google sign-in and a free trial of 7 days that only the signed Android app asks for; Start needs it,
-// a journey going on is never stopped.
-const {assert, setup, fix, flush, stationFetcher} = require('./helpers.cjs');
+// The account: a Google sign-in and a free trial of 7 days that only the signed Android app asks for. Once its stages
+// are on, Start needs it; a journey going on is never stopped. Until then it only asks.
+const {vm, assert, setup, fix, flush, stationFetcher} = require('./helpers.cjs');
 
 const DAY = 86400000;
 // The signed app's native side: its version (debug or not), Google's sign-in and the server's records.
@@ -35,6 +35,8 @@ function nativeApp({debug = false, user = null, records = {}, signInUser = null,
   return {capacitor: {isNativePlatform: () => true, Plugins: plugins}, calls, records};
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+// The stages of the account turned on in a page just made (before it has read them: that waits for the native side).
+const turnOn = (app, rules = 'signInRequired = ACCOUNT_RULES.subscriptionRequired') => vm.runInContext(`ACCOUNT_RULES.${rules} = true;`, app.context);
 const rows = [['TST', 'Test Station', 28, 77]];
 const ravi = {uid: 'u1', email: 'ravi@example.com', displayName: 'Ravi'};
 
@@ -59,10 +61,12 @@ module.exports = async () => {
     assert.equal(app.elements['page-account'].hidden, true);
   }
 
-  // The signed app, never signed in: the Account page opens by itself, and Start leads there too.
+  // The signed app with the account's stages on, never signed in: the Account page opens by itself, and Start leads
+  // there too.
   {
     const native = nativeApp({signInUser: ravi});
     const app = setup(stationFetcher(rows), null, native.capacitor);
+    turnOn(app);
     await settle();
     assert.equal(app.elements['page-account'].hidden, false);
     assert.equal(app.elements['account-signin'].hidden, false);
@@ -158,6 +162,7 @@ module.exports = async () => {
     const native = nativeApp({user: ravi, records: {'safar_users/u1': {trialStart: start}}});
     const app = setup(stationFetcher(rows), [['safar-account', JSON.stringify(saved)],
       ['trainlog', JSON.stringify([{type: 'pass', name: 'Old Station', id: 'OLD', t: 1000}])]], native.capacitor);
+    turnOn(app);
     await settle();
     assert.equal(native.calls.get.length, 0, 'checked within the day: not asked again');
     assert.equal(app.elements['page-account'].hidden, true);
@@ -171,6 +176,7 @@ module.exports = async () => {
     const resumed = setup(stationFetcher(rows), [['safar-account', JSON.stringify(saved)],
       ['safar-active', JSON.stringify({start: Date.now() - 60000, lastFixTime: Date.now() - 30000})],
       ['safar-stations-v2', JSON.stringify({catalog: rows, osm: []})]], native.capacitor);
+    turnOn(resumed);
     await settle();
     assert.equal(resumed.watches.length, 1, 'the journey goes on');
     resumed.watches[0].success(fix(28, Date.now()));
@@ -224,6 +230,7 @@ module.exports = async () => {
     const saved = {uid: 'u1', email: '', name: 'Ravi', trialStart: start, paidUntil: 0, checkedAt: Date.now(), seenAt: Date.now() + 5 * DAY};
     const native = nativeApp({user: ravi, records: {'safar_users/u1': {trialStart: start}}});
     const app = setup(stationFetcher(rows), [['safar-account', JSON.stringify({...saved, trialStart: Date.now() - 4 * DAY})]], native.capacitor);
+    turnOn(app);
     await settle();
     // Four days into the trial by the phone's clock, but a time five days on was seen: the trial counts as over.
     assert.match(app.elements['account-state'].textContent, /^Signed in as Ravi\. The free trial has ended/);
@@ -239,5 +246,56 @@ module.exports = async () => {
     await settle();
     assert.equal(app.store.has('safar-account'), false);
     assert.match(app.elements['account-state'].textContent, /^Not signed in/);
+  }
+
+  // As shipped now (no stage on): the signed app only asks. Not signed in, the Account page does not open by itself
+  // and Start starts a journey; the line under Start says that signing in will be needed later.
+  {
+    const native = nativeApp({signInUser: ravi});
+    const app = setup(stationFetcher(rows), null, native.capacitor);
+    await settle();
+    assert.equal(app.elements['page-account'].hidden, true);
+    assert.equal(app.elements['account-line'].hidden, false);
+    assert.equal(app.elements['account-line'].textContent, 'Not signed in. Signing in with Google will be needed later; for now journeys start without it.');
+    app.elements.start.onclick();
+    assert.equal(app.watches.length, 1, 'a journey starts without an account');
+    assert.equal(app.elements['page-account'].hidden, true);
+    // Signing in works all the same, and makes the server's record.
+    app.elements.stop.onclick();
+    await app.elements['account-signin'].onclick();
+    assert.equal(native.calls.set.length, 1);
+    assert.equal(app.elements['account-state'].textContent, 'Signed in as ravi@example.com. Free trial: 7 days left.');
+  }
+  // As shipped now, the trial over: Start starts a journey, and the line says so.
+  {
+    const start = Date.now() - 8 * DAY;
+    const saved = {uid: 'u1', email: 'ravi@example.com', name: 'Ravi', trialStart: start, paidUntil: 0, checkedAt: Date.now(), seenAt: Date.now()};
+    const native = nativeApp({user: ravi, records: {'safar_users/u1': {trialStart: start}}});
+    const app = setup(stationFetcher(rows), [['safar-account', JSON.stringify(saved)]], native.capacitor);
+    await settle();
+    assert.equal(app.elements['account-line'].textContent,
+      'Signed in as ravi@example.com. The free trial has ended; subscriptions have not started yet, so journeys start as before.');
+    app.elements.start.onclick();
+    assert.equal(app.watches.length, 1, 'the journey starts');
+    assert.equal(app.elements['page-account'].hidden, true);
+  }
+  // Only the sign-in stage on: Start needs a signed-in account, but not a subscription after the trial.
+  {
+    const native = nativeApp({signInUser: ravi});
+    const app = setup(stationFetcher(rows), null, native.capacitor);
+    turnOn(app, 'signInRequired');
+    await settle();
+    assert.equal(app.elements['page-account'].hidden, false, 'the Account page opens by itself');
+    app.elements['back-account'].onclick();
+    app.elements.start.onclick();
+    assert.equal(app.watches.length, 0);
+    const start = Date.now() - 8 * DAY;
+    const saved = {uid: 'u1', email: 'ravi@example.com', name: 'Ravi', trialStart: start, paidUntil: 0, checkedAt: Date.now(), seenAt: Date.now()};
+    const later = nativeApp({user: ravi, records: {'safar_users/u1': {trialStart: start}}});
+    const app2 = setup(stationFetcher(rows), [['safar-account', JSON.stringify(saved)]], later.capacitor);
+    turnOn(app2, 'signInRequired');
+    await settle();
+    app2.elements.start.onclick();
+    assert.equal(app2.watches.length, 1, 'signed in, the trial over: the journey starts');
   }
 };
