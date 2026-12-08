@@ -25,6 +25,23 @@ const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ..
 const adb = (...args) => execFileSync('adb', args, {encoding: 'utf8', maxBuffer: 64 << 20});
 const shell = command => adb('shell', command).trim();
 const quiet = fn => { try { return fn(); } catch (e) { return String(e.stderr || e.message || e).trim(); } };
+// The window Android gives keys to, Back among them: the app's, unless a system dialog is over it.
+const keyWindow = () => (quiet(() => shell('dumpsys window')).match(/mCurrentFocus=(.*)/) || [])[1] || '';
+// The phone's Back key, once the app's window is the one that gets it. A system dialog over the app takes the keys,
+// and Back was lost on it: "Pixel Launcher isn't responding" (the emulator's home screen hangs at times on a busy
+// machine) stood over the app while the page was still driven through DevTools. Such a dialog is closed first, and
+// said in the log. One for this app is left alone: that would be the app's own fault, for the checks to find.
+async function pressBack() {
+  for (let attempt = 0; attempt < 10 && !keyWindow().includes(PACKAGE + '/'); attempt++) {
+    const other = keyWindow();
+    log('Back would go to another window:', other);
+    const hung = (other.match(/Not Responding: ([\w.]+)/) || [])[1];
+    if (hung && hung !== PACKAGE) log('closing', hung, quiet(() => shell(`am force-stop ${hung}`)) || 'ok');
+    quiet(() => shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS'));
+    await sleep(1000);
+  }
+  shell('input keyevent 4');
+}
 function check(ok, what, detail = '') {
   log(ok ? 'PASS' : 'FAIL', what, detail);
   if (!ok) failures.push(what + (detail ? ' — ' + detail : ''));
@@ -497,6 +514,9 @@ async function main() {
   quiet(() => shell('locksettings set-disabled true'));
   // Android's one-time "Viewing full screen" hint would cover the clock in the screenshots.
   quiet(() => shell('settings put secure immersive_mode_confirmations confirmed'));
+  // Another app's "isn't responding" dialog would stand over the app and take its keys (see pressBack): Android just
+  // closes an app that hangs instead of asking.
+  quiet(() => shell('settings put global hide_error_dialogs 1'));
   shell('input keyevent KEYCODE_WAKEUP');
   quiet(() => shell('wm dismiss-keyguard'));
   // A screen 360 wide in the page's measure, like the phone the trouble was seen on.
@@ -888,11 +908,11 @@ async function main() {
   // The phone's Back closes the menu, then a page, and the app stays open.
   await tap(page, '#menu-open');
   await sleep(700);
-  shell('input keyevent 4');
+  await pressBack();
   await sleep(1000);
   const menuClosed = await page.run(`return document.getElementById('menu').hidden;`);
   await openFromMenu('settings');
-  shell('input keyevent 4');
+  await pressBack();
   await sleep(1000);
   const pageClosed = await page.run(`return document.getElementById('page-settings').hidden && !document.getElementById('main-screen').hidden;`);
   check(menuClosed === true && pageClosed === true, "the phone's Back closes the menu and a page", JSON.stringify({menuClosed, pageClosed}));
@@ -907,7 +927,7 @@ async function main() {
     "Back reaches the app through Android's back callback", backRoutes.join(' | '));
   // With nothing open, Back leaves the app as usual, and the app opens again. (The test starts the app by its name,
   // not from the launcher, so Android closes it on Back rather than putting it behind: the page is opened afresh.)
-  shell('input keyevent 4');
+  await pressBack();
   await sleep(1500);
   const leftOnBack = !inFront();
   launch();

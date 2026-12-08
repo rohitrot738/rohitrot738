@@ -41,7 +41,7 @@ function dataStatus(text, problem = false) { const el = $('data-status'); el.tex
 // route, saved or just found, or a journey that was going on when the app was opened again.
 // The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
 // screen shown meanwhile (a route put in use from a page) closes the page.
-const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'update', 'about'];
+const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about'];
 let screenNow = 'route';
 function showScreen(name) {
   screenNow = name;

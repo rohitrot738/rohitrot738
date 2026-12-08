@@ -4,5 +4,13 @@
   "webDir": "www",
   "android": {
     "useLegacyBridge": true
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": [
+        "google.com"
+      ]
+    }
   }
 }

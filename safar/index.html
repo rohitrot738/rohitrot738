@@ -15,6 +15,7 @@
   <button id="menu-mine" type="button">🚉 My stations and routes</button>
   <button id="menu-places" type="button">📍 Station locations</button>
   <button id="menu-theme" type="button">🎨 Theme</button>
+  <button id="menu-account" type="button">🔑 Account</button>
   <button id="menu-update" type="button">⬆️ Update</button>
   <button id="menu-about" type="button">ℹ️ About</button>
 </nav>
@@ -73,6 +74,7 @@
   <button id="start">Start</button>
   <button id="stop" class="alt">Stop</button>
 </div>
+<div id="account-line" class="small" hidden></div>
 <div class="card" id="status">Status: stopped</div>
 <div class="card small" id="background-status" hidden></div>
 <div class="speedo" id="speedo" aria-label="Speed"><b id="speed">—</b><span id="speed-unit">km/h</span></div>
@@ -181,6 +183,16 @@
   <div id="theme-list"></div>
 </div>
 </section>
+<section class="page" id="page-account" hidden>
+<div class="page-bar"><button id="back-account" class="alt" type="button">← Back</button><b>Account</b></div>
+<div class="card">
+  <div id="account-state"></div>
+  <button id="account-signin" type="button">Sign in with Google</button>
+  <button id="account-check" class="alt" type="button" hidden>Check again</button><button id="account-signout" class="alt" type="button" hidden>Sign out</button>
+  <div id="account-status" class="small"></div>
+  <div class="small">Signing in keeps your account's name, email and the start of your free trial (7 days) with the app's server (Google Firebase). Your journeys, stations and profile stay on this phone, and a journey going on is never stopped.</div>
+</div>
+</section>
 <section class="page" id="page-update" hidden>
 <div class="page-bar"><button id="back-update" class="alt" type="button">← Back</button><b>Update</b></div>
 <div class="card">
@@ -195,7 +207,7 @@
   <b>📍 Safar Saathi</b>
   <div id="about-version" class="small"></div>
   <p>Logs the stations a train halts at or passes, with their times and speeds, from the phone's GPS: on a route found or made by hand, with the screen off too.</p>
-  <div class="small">Station list derived from DataMeet (CC0); track and many stations © OpenStreetMap contributors (ODbL 1.0). What you add, log and save in your profile stays on this phone.</div>
+  <div class="small">Station list derived from DataMeet (CC0); track and many stations © OpenStreetMap contributors (ODbL 1.0). What you add, log and save in your profile stays on this phone; the Account page says what signing in keeps.</div>
 </div>
 </section>
 <details class="small"><summary>Data credits</summary>Stations: DataMeet-derived (CC0), with 201 positions taken from OpenStreetMap. Track and those positions: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:#93c5fd">OpenStreetMap contributors</a> (ODbL 1.0).</details>
@@ -208,6 +220,7 @@
 <script src="js/mine.js"></script>
 <script src="js/tracking.js"></script>
 <script src="js/native.js"></script>
+<script src="js/account.js"></script>
 <script src="js/log.js"></script>
 <script src="js/main.js"></script>
 <script src="js/clock.js"></script>
