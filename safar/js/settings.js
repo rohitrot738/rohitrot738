@@ -16,6 +16,9 @@ const reachOf = v => Math.max(NEAR, ring(v.bestD));
 // 20 km/h (as at Rafiganj).
 const spans = (v, key) => slowSince(v) || v.stops.some(stop => stop.d <= reachOf(v) || stop.owner === key);
 const ACCURACY_LIMIT = 500; // m; a fix less accurate than this is not used
+// m; a speed is worked out from the distance between two fixes only when both are this accurate (see fixSpeed)
+const SPEED_ACCURACY = 50;
+const sharp = accuracy => Number.isFinite(accuracy) && accuracy <= SPEED_ACCURACY;
 const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
 const MOVE_SPEED = 0.75;    // m/s (2.7 km/h): khadi gaadi (2.7 se neeche aa chuki) itne par chal padi maani jaati hai

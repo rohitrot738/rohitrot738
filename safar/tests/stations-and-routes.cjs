@@ -393,8 +393,9 @@ module.exports = async () => {
   assert.deepEqual(fastPast.context.logCsv().split('\n').slice(1).map(row => row.split(',').pop()), ['29', '60']);
 
   // ---- A fix without a speed of its own (from Wi-Fi or mobile towers, or a phone that gives none): its speed is worked
-  // out from the distance from the fix before it, shown on the dial and recorded, as up to version 100134. (Version
-  // 100136 took the GPS receiver's reading only and left such fixes out while the GPS gave fixes: the speed came late.)
+  // out from the distance from the fix before it when both are within 50 m, shown on the dial and recorded, as up to
+  // version 100134. (Version 100136 took the GPS receiver's reading only and left such fixes out while the GPS gave
+  // fixes: the speed came late.)
   const worked = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.98, 100000, null], [27.982, 110000, null], [27.984, 120000, null]]);
   assert.equal(worked.elements.speed.textContent, '80');            // 222 m in 10 s
   worked.context.speedTick();
@@ -404,6 +405,30 @@ module.exports = async () => {
   worked.watches[0].success(fix(27.9865, 135000, null, 50));
   assert.match(worked.elements.status.textContent, /^Location found \(±50 m\)/);
   assert.equal(worked.elements.speed.textContent, '40');            // 56 m in 5 s
+
+  // In a tunnel the GPS gives no fixes; the phone gives mobile-tower fixes without a speed instead, hundreds of
+  // metres out and often from one place again and again. A speed worked out from them read 0 km/h at 50 km/h (and
+  // 592 km/h for the jump into the tunnel): now the dial shows — for them, and they start no stop, nor does a
+  // silence between two of them, so no halt is logged in the tunnel. Out of it, the GPS speed shows again.
+  const tunnel = await slowTrip([['TST', 'Test Station', 28.2, 77]], [[27.95, 100000, 14], [27.9513, 110000, 14], [27.9526, 120000, 14]]);
+  assert.equal(tunnel.elements.speed.textContent, '50');
+  tunnel.watches[0].success(fix(27.96, 125000, null, 300));          // 823 m on in 5 s
+  assert.equal(tunnel.elements.speed.textContent, '—');
+  for (let t = 130000; t <= 165000; t += 5000) tunnel.watches[0].success(fix(27.96, t, null, 300));
+  assert.equal(tunnel.elements.speed.textContent, '—');
+  assert.equal(tunnel.elements['live-stop'].hidden, true);
+  tunnel.watches[0].success(fix(27.96, 185000, null, 300));          // the same place after 20 s of silence
+  assert.equal(tunnel.elements['live-stop'].hidden, true);
+  glide(tunnel, [[27.9636, 200000, 14], [27.9649, 210000, 14]]);
+  assert.equal(tunnel.elements.speed.textContent, '50');
+  assert.deepEqual(entriesOf(tunnel), []);
+  tunnel.context.speedTick();
+  assert.match(tunnel.elements['speed-summary'].textContent, /^Speed: top 50 km\/h/);
+  // Standing still with fixes without a speed that are within 50 m is still a halt: their speed is worked out as 0.
+  const sharpStand = await slowTrip([['TST', 'Test Station', 28, 77]], [[27.998, 100000, 4], [27.9984, 110000, null],
+    [27.9988, 115000, null], [27.9988, 120000, null], [27.9988, 130000, null], [27.9988, 140000, null], [27.9995, 150000, 5],
+    [28.01, 160000, 10]]);
+  assert.deepEqual(entriesOf(sharpStand), [['halt', 'Test Station', 120000, 150000]]);
 
   // ---- Mail or goods train. A goods train counts as stopped only at 0 km/h, as the speed dial shows it (below
   // 0.5 km/h), and moves off at 2.7 km/h; a mail train as before (below 5 km/h, moving off at 2.7 km/h once it has
