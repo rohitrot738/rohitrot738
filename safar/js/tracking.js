@@ -324,14 +324,21 @@ function endStop(t) {
   openStop = null;
 }
 
+// A fix's speed in m/s, or null when it is not known: the GPS receiver's own reading, or else one worked out from the
+// distance from the fix before it ({lat, lon, t, acc}), but only when both fixes are within SPEED_ACCURACY. In a
+// tunnel the GPS gives no fixes and the phone gives mobile-tower fixes without a speed instead, hundreds of metres
+// out and often from one place again and again: a speed worked out from them read 0 km/h at 50 km/h, and started
+// stops, and the jump into the tunnel read hundreds of km/h.
+function fixSpeed(p, before) {
+  if (Number.isFinite(p.coords.speed)) return p.coords.speed;
+  if (!before || !sharp(p.coords.accuracy) || !sharp(before.acc)) return null;
+  const dt = (p.timestamp - before.t) / 1000;
+  return dt > 0 ? dist(before.lat, before.lon, p.coords.latitude, p.coords.longitude) / dt : null;
+}
+
 function showSpeed(p, prev) {
-  let v = p.coords.speed;
-  if (!Number.isFinite(v) && prev) {
-    const dt = (p.timestamp - prev.timestamp) / 1000;
-    v = dt > 0 ? dist(prev.coords.latitude, prev.coords.longitude, p.coords.latitude, p.coords.longitude) / dt : null;
-  }
-  $('speed').textContent = Number.isFinite(v) && p.coords.accuracy <= ACCURACY_LIMIT
-    ? String(Math.round(v * 3.6)) : '—';
+  const v = fixSpeed(p, prev && {lat: prev.coords.latitude, lon: prev.coords.longitude, t: prev.timestamp, acc: prev.coords.accuracy});
+  $('speed').textContent = v != null && p.coords.accuracy <= ACCURACY_LIMIT ? String(Math.round(v * 3.6)) : '—';
 }
 
 function onPos(p) {
@@ -361,11 +368,13 @@ function onPos(p) {
 // A phone that sits still with its screen off stops sending fixes, so a standing train shows up as a silence: the
 // next fix comes minutes later, from almost the same spot. That silence is filled in as a stop, from just after the
 // last fix until just before this one, so the stop is noted with its real start and not from when fixes resumed.
-// It is filled in as standing still, so only when the train moved slower than 2.7 km/h on average meanwhile.
+// It is filled in as standing still, so only when the train moved slower than 2.7 km/h on average meanwhile, and only
+// between two fixes within SPEED_ACCURACY: mobile-tower fixes (in a tunnel) come from one place again and again
+// while the train runs.
 const GAP_MS = 10000;
 let fillingGap = false;
 function fillGap(p) {
-  if (fillingGap || !last) return;
+  if (fillingGap || !last || !sharp(last.acc) || !sharp(p.coords.accuracy)) return;
   const t = p.timestamp, seconds = (t - last.t) / 1000;
   if (t - last.t <= GAP_MS || dist(last.lat, last.lon, p.coords.latitude, p.coords.longitude) / seconds >= MOVE_SPEED) return;
   const still = time => ({coords: {latitude: last.lat, longitude: last.lon, accuracy: p.coords.accuracy, speed: 0}, timestamp: time});
@@ -447,13 +456,8 @@ function processPosition(p) {
     }
     lastActive = active;
   }
-  let speed = p.coords.speed;
-  if ((speed == null || !Number.isFinite(speed)) && last) {
-    const dt = (t - last.t) / 1000;
-    speed = dt > 0 ? dist(last.lat, last.lon, lat, lon) / dt : null;
-  }
-  if (!Number.isFinite(speed)) speed = null;
-  last = {lat, lon, t};
+  const speed = fixSpeed(p, last);
+  last = {lat, lon, t, acc: p.coords.accuracy};
   recordSpeed(t, speed);
 
   // Stopping: below 5 km/h, a goods train only at 0 km/h (below 0.5 km/h, see stopSpeed); a stop of 15 seconds or
