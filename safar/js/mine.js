@@ -229,15 +229,18 @@ function addRouteStation() {
     skipIds.delete(s.id);
     say(`${stationLabel(s)} is already on the route; it will be logged.`);
   } else {
-    const best = nearestSegment(s.lat, s.lon);
-    if (!best || best.gap > 25000) {
-      say(`${stationLabel(s)} is ${best ? Math.round(best.gap / 1000) + ' km' : 'too far'} from this route; not added.`);
+    // A station from the lists more than 25 km off the route is most likely another of the same name. One added by
+    // the user goes on however far it is: the route runs straight from station to station, and the line (or a
+    // freight corridor) can run far from that; the user knows where the station is, and is told how far it was.
+    const best = nearestSegment(s.lat, s.lon), far = best && best.gap > 25000, km = best && Math.round(best.gap / 1000);
+    if (!best || (far && s.source !== MY_SOURCE)) {
+      say(`${stationLabel(s)} is ${best ? km + ' km' : 'too far'} from this route; not added.`);
       return;
     }
     route.splice(placeAt(best, route.length), 0, s);
     routeIndex = null;
     lastActive = null;
-    say(`${stationLabel(s)} added.`);
+    say(far ? `${stationLabel(s)} added, ${km} km from the route.` : `${stationLabel(s)} added.`);
   }
   $('add-station').value = '';
   renderRouteList();
