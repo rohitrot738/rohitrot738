@@ -3,10 +3,10 @@
 // never dropped. A visit that only reached a wider ring waits until the train has left the zone, and is dropped
 // when a station seen at the same time was reached at a smaller ring.
 const ZONE = 1000, RINGS = [100, 250, 500, 750, 1000], NEAR = 250;
-// A slow train's station: under SLOW_SPEED (20 km/h), a stop up to SLOW_REACH (500 m) before or after a station is a
+// A slow train's station: under SLOW_SPEED (20 km/h), a stop up to SLOW_REACH (700 m) before or after a station is a
 // halt at it. Before the station the train is coming in; after it, the train must have stayed that slow since it was
 // closest to the station (v.fastest), so a train that passed fast and stopped at a signal beyond is a stop on the way.
-const SLOW_SPEED = 20 / 3.6, SLOW_REACH = 500;
+const SLOW_SPEED = 20 / 3.6, SLOW_REACH = 700;
 const slowSince = v => Number.isFinite(v.fastest) && v.fastest < SLOW_SPEED;
 // A station's reach: the ring its visit came within, and at least NEAR, so a long platform still counts.
 const reachOf = v => Math.max(NEAR, ring(v.bestD));

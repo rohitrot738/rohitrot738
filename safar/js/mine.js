@@ -218,11 +218,11 @@ function setAllRouteStations(logged) {
   saveActive();
 }
 
-// Adds a station the estimated route missed, at its place along the route.
+// Adds a station the estimated route missed, at its place along the route; during a journey too, since only the
+// route's stations are logged. The stations watched are taken afresh from the next fix on (lastActive).
 function addRouteStation() {
   const say = text => { $('add-station-status').textContent = text; };
   if (!route) return;
-  if (tracking) { say('Press Stop before adding a station.'); return; }
   const s = findStation($('add-station'));
   if (!s) { say('Type a station and tap it in the list below.'); return; }
   if (route.some(other => other.id === s.id)) {
@@ -236,9 +236,11 @@ function addRouteStation() {
     }
     route.splice(placeAt(best, route.length), 0, s);
     routeIndex = null;
+    lastActive = null;
     say(`${stationLabel(s)} added.`);
   }
   $('add-station').value = '';
   renderRouteList();
+  saveActive();
 }
 
