@@ -154,7 +154,7 @@ module.exports = async () => {
   assert.equal(silent.elements['live-stop'].hidden, true);
   silent.watches[0].success(fix(28.0001, 420000, 3));       // rolling out again, 11 m on
   assert.equal(silent.elements['live-stop'].hidden, true);
-  for (let i = 1; i <= 10; i++) silent.watches[0].success(fix(Math.round((28.0001 + i * 0.0005) * 1e4) / 1e4, 420000 + i * 2000, 27));
+  for (let i = 1; i <= 15; i++) silent.watches[0].success(fix(Math.round((28.0001 + i * 0.0005) * 1e4) / 1e4, 420000 + i * 2000, 27));
   const silentEntry = JSON.parse(silent.store.get('trainlog'))[0];
   assert.deepEqual([silentEntry.id, silentEntry.type, silentEntry.arr, silentEntry.dep], ['SIL', 'halt', 180001, 420000]);
 
