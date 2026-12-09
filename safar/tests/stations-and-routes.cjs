@@ -737,6 +737,24 @@ module.exports = async () => {
   assert.equal(twin.elements['add-station-status'].textContent, 'Test Station (TST) added.');
   for (let i = 11; i <= 80; i++) twinRun.success(fix(27.98 + i * 0.0045, 100000 + i * 10000, 30));
   assert.deepEqual(JSON.parse(twin.store.get('trainlog')).map(entry => entry.id), ['A', 'TST', 'D']);
+  // A station added by the user goes on the route however far it is from it (the route runs straight from station to
+  // station, and the line, or a freight corridor, can run far from that); the status says how far. One from the lists
+  // that far off is still left out: most likely another station of the same name.
+  const ownFar = setup(async url => url === 'edges.json'
+    ? {ok: true, json: async () => [['A', 'B', 11], ['B', 'C', 11], ['C', 'D', 11]]}
+    : stationFetcher([['A', 'Alpha', 28, 77], ['B', 'Beta', 28.1, 77], ['C', 'Gamma', 28.2, 77], ['D', 'Delta', 28.3, 77],
+      ['Z', 'Zed', 28.15, 77.35]])(url), [['safar-my-stations', JSON.stringify([{id: 'MY:far', name: 'Corridor Halt', lat: 28.15, lon: 77.35}])]]);
+  await flush();
+  ownFar.elements.origin.value = 'A';
+  ownFar.elements.destination.value = 'D';
+  await ownFar.elements['find-route'].onclick();
+  ownFar.elements['add-station'].value = 'Z';
+  ownFar.elements['add-station-btn'].onclick();
+  assert.equal(ownFar.elements['add-station-status'].textContent, 'Zed (Z) is 34 km from this route; not added.');
+  ownFar.elements['add-station'].value = 'Corridor Halt';
+  ownFar.elements['add-station-btn'].onclick();
+  assert.equal(ownFar.elements['add-station-status'].textContent, 'Corridor Halt added, 34 km from the route.');
+  assert.deepEqual(ownFar.elements['route-list'].children.map(rowName), ['Alpha (A)', 'Beta (B)', 'Corridor Halt', 'Gamma (C)', 'Delta (D)']);
 
   // Two screens, the route first. With no route the app opens on the route screen; the clock, tracking and log (the
   // main screen) open once a route is found, and a saved route opens the main screen straight away.
