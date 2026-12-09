@@ -697,6 +697,38 @@ module.exports = async () => {
   assert.match(reopened.elements['clock-date'].textContent, /^[A-Z][a-z]+day, \d\d [A-Z][a-z]{2} \d{4}$/);
   assert.equal(typeof reopened.elements.clockTick, 'function');
 
+  // During a journey a station the route missed can be added too: only the route's stations are logged, so it would
+  // never be. It goes in its place, is kept with the journey, and is logged when passed.
+  const during = setup(async url => url === 'edges.json'
+    ? {ok: true, json: async () => [['A', 'B', 11], ['B', 'C', 11], ['C', 'D', 11], ['X', 'Y', 6]]} : chosenStations(url));
+  await flush();
+  during.elements.origin.value = 'A';
+  during.elements.destination.value = 'D';
+  await during.elements['find-route'].onclick();
+  during.elements.start.onclick();
+  const duringRun = during.watches[during.watches.length - 1];
+  for (let i = 0; i <= 30; i++) duringRun.success(fix(27.98 + i * 0.0045, 100000 + i * 10000, 30));
+  during.elements['add-station'].value = 'X';
+  during.elements['add-station-btn'].onclick();
+  assert.equal(during.elements['add-station-status'].textContent, 'Extra (X) added.');
+  assert.deepEqual(during.elements['route-list'].children.map(rowName), ['Alpha (A)', 'Beta (B)', 'Extra (X)', 'Gamma (C)', 'Delta (D)']);
+  assert.deepEqual(JSON.parse(during.store.get('safar-active')).route, ['A', 'B', 'X', 'C', 'D']);
+  for (let i = 31; i <= 80; i++) duringRun.success(fix(27.98 + i * 0.0045, 100000 + i * 10000, 30));
+  assert.deepEqual(JSON.parse(during.store.get('trainlog')).map(entry => entry.id), ['A', 'B', 'X', 'C', 'D']);
+  // A station added during a journey is watched in place of its OpenStreetMap twin on the route (the same code, 55 m
+  // off), so the station is logged once.
+  const twin = setup(stationFetcher([['A', 'Alpha', 28, 77], ['TST', 'Test Station', 28.1, 77], ['D', 'Delta', 28.3, 77]],
+    [['OSM:1', 'Test Station', 28.1005, 77, 'TST']]), [['safar-route', JSON.stringify({route: ['A', 'OSM:1', 'D'], skip: []})]]);
+  await flush();
+  twin.elements.start.onclick();
+  const twinRun = twin.watches[twin.watches.length - 1];
+  for (let i = 0; i <= 10; i++) twinRun.success(fix(27.98 + i * 0.0045, 100000 + i * 10000, 30));
+  twin.elements['add-station'].value = 'TST';
+  twin.elements['add-station-btn'].onclick();
+  assert.equal(twin.elements['add-station-status'].textContent, 'Test Station (TST) added.');
+  for (let i = 11; i <= 80; i++) twinRun.success(fix(27.98 + i * 0.0045, 100000 + i * 10000, 30));
+  assert.deepEqual(JSON.parse(twin.store.get('trainlog')).map(entry => entry.id), ['A', 'TST', 'D']);
+
   // Two screens, the route first. With no route the app opens on the route screen; the clock, tracking and log (the
   // main screen) open once a route is found, and a saved route opens the main screen straight away.
   const lineEdges = async url => url === 'edges.json'
