@@ -245,7 +245,15 @@ function checkProviderLinks(when) {
 // Whether the app is the activity in front, running (resumed).
 const inFront = () => new RegExp(`(topResumedActivity|mResumedActivity)=[^\\n]*${PACKAGE.replace(/\./g, '\\.')}`)
   .test(quiet(() => shell('dumpsys activity activities')));
-function setFix(lat, lon) { quiet(() => adb('emu', 'geo', 'fix', String(lon), String(lat))); }
+// A GPS fix on the emulator, with the speed the phone is going at (km/h; the emulator takes knots, after the altitude
+// and the number of satellites). Without a speed the emulator gives every fix a speed of 0, and the app goes by the
+// GPS's own speed: a journey here was a standstill to it, but for a chance fix that came without a speed (the speed
+// record and "<station> is here" failed when none came). The emulator repeats the last fix every second, speed and
+// all, so where the train stops it is given a fix at 0 km/h.
+function setFix(lat, lon, kmh = 0) {
+  const said = quiet(() => adb('emu', 'geo', 'fix', String(lon), String(lat), '0', '12', (kmh / 1.852).toFixed(1)));
+  if (/KO/.test(said)) log('the emulator refused the fix:', said);
+}
 
 // Where things are in the full-screen clock, in the page's own measure. "blank" is how much of the digits' line
 // is empty above the digits themselves, on the screen: the line reaches further up than the ink does.
@@ -581,7 +589,7 @@ async function main() {
   // ---- A journey: started in the app, it must be recorded natively, with the screen off as well.
   await page.run(`document.getElementById('start').click();`);
   await sleep(4000);
-  for (let i = 0; i < 8; i++) { setFix(25.548889 + i * 0.0003, 84.662596); await sleep(1500); }
+  for (let i = 0; i < 8; i++) { setFix(25.548889 + i * 0.0003, 84.662596, 80); await sleep(1500); }   // 33 m in 1.5 s
   const started = await page.run(`
     return {watcher: nativeWatcher && nativeWatcher.id, browserWatch: watchId, tracking, status: document.getElementById('status').textContent,
       now: document.getElementById('now').textContent, last: last && last.t, lastFixTime, native: await fixBuffer?.status?.()};`);
@@ -601,7 +609,8 @@ async function main() {
   quiet(() => adb('logcat', '-b', 'all', '-c'));
   const offStart = deviceTime();
   shell('input keyevent KEYCODE_SLEEP');
-  for (let i = 0; i < 20; i++) { setFix(25.5513 + i * 0.0003, 84.662596); await sleep(2000); }
+  for (let i = 0; i < 20; i++) { setFix(25.5513 + i * 0.0003, 84.662596, 60); await sleep(2000); }   // 33 m in 2 s
+  setFix(25.5513 + 19 * 0.0003, 84.662596);   // and the train stops there (see "<station> is here")
   const power = quiet(() => shell('dumpsys power'));
   log('screen while off:', (power.match(/mWakefulness=\w+/) || ['?'])[0]);
   const offEnd = deviceTime();
@@ -676,12 +685,12 @@ async function main() {
   quiet(() => adb('logcat', '-b', 'all', '-c'));
   const crashFrom = deviceTime();
   shell('input keyevent KEYCODE_SLEEP');
-  for (let i = 0; i < 2; i++) { setFix(25.5573 + i * 0.0003, 84.662596); await sleep(2000); }
+  for (let i = 0; i < 2; i++) { setFix(25.5573 + i * 0.0003, 84.662596, 60); await sleep(2000); }
   const crashAnswer = page.send('Page.crash').then(() => 'answered', e => e.message);
   await sleep(1500);
   log('Page.crash with the screen off:', await Promise.race([crashAnswer, sleep(10).then(() => 'no answer yet')]));
   page.close();
-  for (let i = 2; i < 17; i++) { setFix(25.5573 + i * 0.0003, 84.662596); await sleep(2000); }
+  for (let i = 2; i < 17; i++) { setFix(25.5573 + i * 0.0003, 84.662596, 60); await sleep(2000); }
   const crashTo = deviceTime();
   shell('input keyevent KEYCODE_WAKEUP');
   quiet(() => shell('wm dismiss-keyguard'));
