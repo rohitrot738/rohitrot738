@@ -1,4 +1,4 @@
-// The menu (☰) and its pages: settings, profile, themes, update and about.
+// The menu (☰) and its pages: settings, profile, themes, update, about, the privacy policy and the terms.
 const {assert, html, setup, flush, stationFetcher} = require('./helpers.cjs');
 
 module.exports = async () => {
@@ -6,9 +6,9 @@ module.exports = async () => {
   // and a route put in use from a page opens the main screen.
   const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));
   await flush();
-  const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about'];
+  const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms'];
   const screensHidden = app => ['route-screen', 'main-screen'].map(id => app.elements[id].hidden);
-  const pagesShown = app => PAGES.filter(page => app.elements['page-' + page].hidden === false);
+  const pagesShown = app => [...PAGES, 'places', 'account'].filter(page => app.elements['page-' + page].hidden === false);
   assert.deepEqual(screensHidden(withMenu), [false, true]);
   withMenu.elements['menu-open'].onclick();
   assert.deepEqual([withMenu.elements.menu.hidden, withMenu.elements['menu-shade'].hidden], [false, false]);
@@ -47,6 +47,31 @@ module.exports = async () => {
   assert.equal(withMenu.context.window.safarBack(), true);
   assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
   assert.equal(withMenu.context.window.safarBack(), false);
+  // The Privacy policy and the Terms and conditions are in the menu, and are opened from About and from Account too;
+  // from there, Back (and the phone's Back button) returns to that page, and that page's Back to the screen.
+  for (const from of ['about', 'account']) for (const page of ['privacy', 'terms']) {
+    withMenu.elements['menu-open'].onclick();
+    withMenu.elements['menu-' + from].onclick();
+    withMenu.elements[`${from}-${page}`].onclick();
+    assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[page], [true, true]], `${from} to ${page}`);
+    withMenu.elements['back-' + page].onclick();
+    assert.deepEqual(pagesShown(withMenu), [from], `Back from ${page} to ${from}`);
+    withMenu.elements[`${from}-${page}`].onclick();
+    assert.equal(withMenu.context.window.safarBack(), true);
+    assert.deepEqual(pagesShown(withMenu), [from], `the phone's Back from ${page} to ${from}`);
+    withMenu.elements['back-' + from].onclick();
+    assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]], `Back from ${from}`);
+  }
+  // What they say: whom to write to, that the location and everything else stay on the phone, what a Google sign-in
+  // and the update check send, and that the app is not Indian Railways' and can be wrong.
+  const pageText = id => html.slice(html.indexOf(`id="page-${id}"`), html.indexOf('</section>', html.indexOf(`id="page-${id}"`)));
+  for (const words of [/Last updated \d+ \w+ 20\d\d/, /araj5945@gmail\.com/, /Kept on your phone only/, /Your location\./,
+    /None of this is sent/, /Firebase Authentication/, /GitHub \(github\.com\)/, /No advertising, no analytics/,
+    /"Allow all the time"/, /under 18/, /within 30 days/]) assert.match(pageText('privacy'), words);
+  for (const words of [/Last updated \d+ \w+ 20\d\d/, /araj5945@gmail\.com/, /not an app of Indian Railways/,
+    /logged early, late, twice or not at all/, /free trial of 7 days/, /"as is"/, /laws of India/])
+    assert.match(pageText('terms'), words);
+  assert.match(pageText('account'), /Signing in means you agree to the Terms and conditions and the Privacy policy/);
   // The full-screen clock has no menu button.
   assert.match(html, /body\.clockmode #menu-open\{display:none\}/);
 

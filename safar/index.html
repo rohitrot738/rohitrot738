@@ -18,6 +18,8 @@
   <button id="menu-account" type="button">🔑 Account</button>
   <button id="menu-update" type="button">⬆️ Update</button>
   <button id="menu-about" type="button">ℹ️ About</button>
+  <button id="menu-privacy" type="button">🔒 Privacy policy</button>
+  <button id="menu-terms" type="button">📄 Terms and conditions</button>
 </nav>
 <main>
 <div class="card" id="data-status" hidden></div>
@@ -198,6 +200,8 @@
   <button id="account-check" class="alt" type="button" hidden>Check again</button><button id="account-signout" class="alt" type="button" hidden>Sign out</button>
   <div id="account-status" class="small"></div>
   <div class="small">Signing in keeps your account's name, email and the start of your free trial (7 days) with the app's server (Google Firebase). Your journeys, stations and profile stay on this phone, and a journey going on is never stopped.</div>
+  <div class="small">Signing in means you agree to the Terms and conditions and the Privacy policy.</div>
+  <button id="account-terms" class="alt" type="button">Terms and conditions</button><button id="account-privacy" class="alt" type="button">Privacy policy</button>
 </div>
 </section>
 <section class="page" id="page-update" hidden>
@@ -215,6 +219,108 @@
   <div id="about-version" class="small"></div>
   <p>Logs the stations a train halts at or passes, with their times and speeds, from the phone's GPS: on a route found or made by hand, with the screen off too.</p>
   <div class="small">Station list derived from DataMeet (CC0); track and many stations © OpenStreetMap contributors (ODbL 1.0). What you add, log and save in your profile stays on this phone; the Account page says what signing in keeps.</div>
+  <button id="about-privacy" class="alt" type="button">Privacy policy</button><button id="about-terms" class="alt" type="button">Terms and conditions</button>
+</div>
+</section>
+<section class="page" id="page-privacy" hidden>
+<div class="page-bar"><button id="back-privacy" class="alt" type="button">← Back</button><b>Privacy policy</b></div>
+<div class="card small">Last updated 11 December 2026. Safar Saathi ("the app") logs the stations a train halts at or passes, from the phone's location. This policy says what the app does with information about you. Questions, requests and complaints: <b>araj5945@gmail.com</b>.</div>
+<div class="card">
+  <b>Kept on your phone only</b>
+  <ul>
+    <li>Your location. From Start to Stop the app reads the phone's location (GPS or network) to find the stations, halts and passes and the speed, with the screen off too, while a notification shows that a journey is being logged. The last positions of a journey going on are kept until it stops, so that it carries on if Android closes the app.</li>
+    <li>The journey log (stations, times, speeds, and the place of a stop between stations), the speed record, your own stations and routes, the station locations you changed, your profile (name, mobile number, email) and your settings.</li>
+  </ul>
+  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
+</div>
+<div class="card">
+  <b>If you sign in with Google</b>
+  <ul>
+    <li>Signing in is optional for now. It uses Google's Firebase Authentication: Google tells the app your Google account's name, email address and account ID, and Firebase keeps them with the time you signed in.</li>
+    <li>The app's server (Google Firebase Firestore) keeps one record for the account: when its free trial started and, once subscriptions are on sale, until when it is paid for. It is used only for the trial and the subscription.</li>
+    <li>The app keeps the account's name, email and trial on the phone too, so that it works without a network. Sign out removes them from the phone.</li>
+    <li>Google processes this for the app under its own privacy policy (policies.google.com/privacy), and may keep it on servers outside India.</li>
+    <li>To have the account and its record deleted, write to araj5945@gmail.com from that account's email address.</li>
+  </ul>
+</div>
+<div class="card">
+  <b>Updates</b>
+  <p>When it opens, and about every six hours, the app asks GitHub (github.com) whether there is a new version, and downloads it from there if you agree. As with any download, GitHub sees the phone's internet (IP) address; nothing about you is sent with the request.</p>
+</div>
+<div class="card">
+  <b>What the app does not do</b>
+  <p>No advertising, no analytics or tracking tools, and no selling or sharing of information about you. It does not read your contacts, photos, messages or calls, and "Load from a file" opens only the file you pick.</p>
+</div>
+<div class="card">
+  <b>Permissions</b>
+  <ul>
+    <li>Location, "Allow all the time": to log a journey with the screen off.</li>
+    <li>Notifications: to show that a journey is being logged, and that an update has come.</li>
+    <li>No battery restriction: so that Android does not stop the logging.</li>
+    <li>Install apps: to install an update you agreed to; Android asks you each time.</li>
+    <li>Internet, and running when the phone starts: for sign-in and updates, and to keep the update check on after the phone restarts.</li>
+  </ul>
+</div>
+<div class="card">
+  <b>Payments</b>
+  <p>Subscriptions are not on sale yet. When they are, payment will go through a payment company, which gets the details it needs for the payment; this policy will say so first.</p>
+</div>
+<div class="card">
+  <b>Children</b>
+  <p>The app is not meant for children under 18. If you are under 18, do not sign in.</p>
+</div>
+<div class="card">
+  <b>Your rights and complaints</b>
+  <p>You can ask what information about you the app's server holds, have it corrected or deleted, and complain about how it is used: write to araj5945@gmail.com. You will get an answer within 30 days.</p>
+</div>
+<div class="card">
+  <b>Changes</b>
+  <p>This policy may change. A new version comes with an app update, with its date at the top.</p>
+</div>
+</section>
+<section class="page" id="page-terms" hidden>
+<div class="page-bar"><button id="back-terms" class="alt" type="button">← Back</button><b>Terms and conditions</b></div>
+<div class="card small">Last updated 11 December 2026. By using Safar Saathi ("the app") you agree to these terms; if you do not agree, do not use it. Questions: <b>araj5945@gmail.com</b>.</div>
+<div class="card">
+  <b>What the app is</b>
+  <p>A personal helper that logs the stations a train halts at or passes, with times and speeds, from the phone's location. It is not an app of Indian Railways, IRCTC or CRIS and has no link with them; nothing in it is official railway information.</p>
+</div>
+<div class="card">
+  <b>It can be wrong</b>
+  <p>Station places come from open data (DataMeet, OpenStreetMap, Wikidata), and some are off. GPS can be weak, wrong or lost, in a tunnel or inside a coach. A station can be logged early, late, twice or not at all, and speeds, distances and times are estimates. Do not rely on the app where a mistake could cost you: to catch a train or get off at the right station, for safety, or as an official record.</p>
+</div>
+<div class="card">
+  <b>Use it safely</b>
+  <p>Do not let the app take your attention from your safety or your work. If you work on trains, follow your employer's rules on phones: the app never replaces signals, timetables, notices or instructions. Do not use it to follow another person without their consent, or for anything unlawful.</p>
+</div>
+<div class="card">
+  <b>Account, trial and subscription</b>
+  <ul>
+    <li>Signing in with Google is optional for now; a later version may need it to start a journey.</li>
+    <li>A Google account gets one free trial of 7 days, from its first sign-in. After it, starting a new journey may need a paid subscription. A journey going on is never stopped, and your logs and files stay yours.</li>
+    <li>Subscriptions are not on sale yet. Their price, period and refunds will be shown in the app before you pay, and will be part of these terms.</li>
+    <li>Do not try to get around the trial or the subscription.</li>
+  </ul>
+</div>
+<div class="card">
+  <b>Your information</b>
+  <p>The Privacy policy says what the app does with information about you. What you add and log in the app is yours.</p>
+</div>
+<div class="card">
+  <b>The app as it is</b>
+  <p>The app is given "as is", with no promise that it works without faults, on every phone, or at all times. It may change or stop. Updates come through the app, and Android asks you before each one is installed. The station data keeps its own licences: DataMeet (CC0), © OpenStreetMap contributors (ODbL 1.0), Wikidata (CC0).</p>
+</div>
+<div class="card">
+  <b>Liability</b>
+  <p>As far as the law allows, the app's maker is not liable for any loss from using the app or from not being able to use it, such as a missed train or station, a wrong log, lost data, or the phone's battery or mobile data used. Where liability cannot be excluded, it is limited to what you paid for the app in the 12 months before the claim.</p>
+</div>
+<div class="card">
+  <b>Ending</b>
+  <p>You can stop using the app at any time: uninstall it, and ask for your account to be deleted (see the Privacy policy).</p>
+</div>
+<div class="card">
+  <b>Changes and law</b>
+  <p>These terms may change. A new version comes with an app update, with its date at the top, and using the app after that means you accept it. The laws of India apply, and the courts of India decide any dispute.</p>
 </div>
 </section>
 <details class="small"><summary>Data credits</summary>Stations: DataMeet-derived (CC0), with 857 positions taken from OpenStreetMap. Track and those positions: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:#93c5fd">OpenStreetMap contributors</a> (ODbL 1.0).</details>
