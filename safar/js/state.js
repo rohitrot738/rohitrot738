@@ -40,11 +40,13 @@ function dataStatus(text, problem = false) { const el = $('data-status'); el.tex
 // Two screens. The route screen comes first; the main screen (the clock, tracking and the log) opens once there is a
 // route, saved or just found, or a journey that was going on when the app was opened again.
 // The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
-// screen shown meanwhile (a route put in use from a page) closes the page.
-const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about'];
-let screenNow = 'route';
+// screen shown meanwhile (a route put in use from a page) closes the page. A page opened from another page (the
+// Privacy policy from About or Account) returns to that page (pageBack).
+const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about', 'privacy', 'terms'];
+let screenNow = 'route', pageBack = null;
 function showScreen(name) {
   screenNow = name;
+  pageBack = null;
   $('route-screen').hidden = name !== 'route';
   $('main-screen').hidden = name !== 'main';
   for (const page of PAGES) $('page-' + page).hidden = true;
@@ -52,14 +54,15 @@ function showScreen(name) {
 }
 function openMenu() { $('menu').hidden = false; $('menu-shade').hidden = false; }
 function closeMenu() { $('menu').hidden = true; $('menu-shade').hidden = true; }
-function openPage(name) {
+function openPage(name, from = null) {
   closeMenu();
+  pageBack = from;
   $('route-screen').hidden = true;
   $('main-screen').hidden = true;
   for (const page of PAGES) $('page-' + page).hidden = page !== name;
   window.scrollTo?.(0, 0);
 }
-function closePage() { showScreen(screenNow); }
+function closePage() { if (pageBack) openPage(pageBack); else showScreen(screenNow); }
 // The phone's Back button: the Android side asks here first. It closes the menu, then a page (true: done here);
 // otherwise it is the phone's own.
 window.safarBack = () => {

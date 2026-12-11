@@ -98,6 +98,12 @@ the station in order, or where Wikidata's own position for the station (not
 a copy of DataMeet's or OSM's) agrees with the catalog. Each entry says why. For example OSM has Kumahu (KMGE)
 and Khurmabad Road (KVD) on the Grand Chord swapped, 11 km apart.
 
+`moved-stations.json` goes the other way: the catalog stations that stand
+where OSM has them under the same code and name, not where DataMeet put them,
+each with DataMeet's place, the OSM node and why it was moved. Once a catalog
+station stands on its OSM node, the next extract matches the two within a
+kilometre and leaves that node out of `osm-stations.json`.
+
 `station-route-candidates.json` is the route graph used by Safar. A
 multi-source shortest-path partition runs over the OSM graph. Candidate
 station nodes are seeds only if one catalog code uniquely matches one OSM

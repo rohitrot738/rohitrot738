@@ -30,6 +30,8 @@ for (const page of PAGES) {
   $('back-' + page).onclick = closePage;
 }
 $('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+for (const from of ['about', 'account']) for (const page of ['privacy', 'terms'])
+  $(`${from}-${page}`).onclick = () => openPage(page, from);
 $('here-button').onclick = placeHere;
 $('here-undo').onclick = undoHere;
 stationSuggestions('places-station', 'places-station-options', () => { placeStation = null; renderPlaces(); }, choosePlace);

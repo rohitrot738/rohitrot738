@@ -61,6 +61,25 @@ module.exports = async () => {
   for (const [code, lat, lon] of [['KMNN', 30.8079, 76.3248], ['NMDA', 30.7760, 76.4885], ['KRDL', 18.6389, 81.2599],
     ['LING', 20.3619, 77.9616]])
     assert.ok(straight(placeOf(code), [lat, lon]) < 0.05, `${code} stands where OpenStreetMap and Wikidata have it`);
+  // And one that a user who travels the line found wrong: DataMeet had Chiraila Pauthu (CPBH) 1.2 km west of the
+  // station. It stands where OpenStreetMap has it, on its line between Son Nagar and Anugraha Narayan Road.
+  assert.ok(straight(placeOf('CPBH'), [24.8618, 84.2806]) < 0.05, 'CPBH stands where OpenStreetMap has it');
+  assert.ok((straight(placeOf('SEB'), placeOf('CPBH')) + straight(placeOf('CPBH'), placeOf('AUBR')))
+    / straight(placeOf('SEB'), placeOf('AUBR')) < 1.05, 'CPBH is on its line, between SEB and AUBR');
+  // Wherever a third source could tell, OSM was the one that was right (Wikidata 100 times to DataMeet's twice; that
+  // user 3 times out of 3). So of the rest that disagreed by more than a kilometre, 655 stand where OSM has them, when
+  // its spot has the same name, lies on the track, in its line's order and on no other station: Bagahabishunpur and
+  // Barkisalaiya where the user put them (36 m and 31 m from OSM's spot; DataMeet had Barkisalaiya 7.6 km off),
+  // Petlad Junction 14.7 km off and 336 m from the track, Murthiha 19.9 km off.
+  for (const [code, lat, lon] of [['BCJ', 24.8231, 84.2134], ['BSYA', 24.7163, 84.1383], ['PTD', 22.4857, 72.8017],
+    ['MUH', 28.1825, 81.2720]])
+    assert.ok(straight(placeOf(code), [lat, lon]) < 0.05, `${code} stands where OpenStreetMap has it`);
+  // Every station moved from DataMeet's place is written down with that place and why, and the credits count them.
+  const moved = JSON.parse(fs.readFileSync(require('path').join(SAFAR, '..', 'irsd', 'osm', 'moved-stations.json'), 'utf8')).stations;
+  assert.deepEqual(moved.filter(m => !rowOf.has(m.code) || straight(placeOf(m.code), m.to) > 0.001
+    || Math.abs(straight(m.from, m.to) - m.km) > 0.01).map(m => m.code), []);
+  assert.equal(new Set(moved.map(m => m.code)).size, moved.length);
+  assert.ok(html.includes(`with ${moved.length} positions taken from OpenStreetMap`), 'the credits count the moved stations');
   for (const group of [['ABW', 'DHH', 'FLM', 'NGTG', 'BXT'], ['COB', 'DWT', 'VTG']])
     for (const [n, a] of group.entries()) for (const b of group.slice(n + 1))
       assert.ok(straight(placeOf(a), placeOf(b)) > 1, `${a} and ${b} no longer share a spot`);
@@ -655,6 +674,37 @@ module.exports = async () => {
     }
     const chordLog = JSON.parse(chord.store.get('trainlog'));
     assert.deepEqual(chordLog.map(entry => entry.id), line, withRoute ? 'with a route' : 'without a route');
+  }
+  // On the other way along the Grand Chord, from Son Nagar to Anugraha Narayan Road, past Chiraila Pauthu where it
+  // really is. It is logged as CHIRAILA (CPBH) when the train is there. At DataMeet's place, 1.2 km before it, a
+  // route logged it 46 seconds early, and without a route OSM's own Chirailla Pauthu (then more than a kilometre off,
+  // so another station) was logged in its place, without the code.
+  for (const withRoute of [true, false]) {
+    const chord = setup(async url => ({ok: url in realFiles, json: async () => realFiles[url]}));
+    await flush();
+    const line = ['SEB', 'CPBH', 'AUBR'];
+    if (withRoute) {
+      chord.elements.origin.value = 'SEB';
+      chord.elements.destination.value = 'AUBR';
+      await chord.elements['find-route'].onclick();
+      assert.deepEqual(chord.elements['route-list'].children.map(rowName).map(name => name.match(/\(([^)]+)\)$/)?.[1]), line);
+    }
+    chord.elements.start.onclick();
+    const [sonNagar, chiraila, anugraha] = line.map(placeOf), real = [24.8617611, 84.2805557];
+    let when = 1000000, closest = null;
+    for (const [from, to] of [[toward(sonNagar, real, -0.2), sonNagar], [sonNagar, real], [real, anugraha], [anugraha, toward(real, anugraha, 1.2)]]) {
+      const steps = Math.max(1, Math.round(straight(from, to) / 0.05));
+      for (let step = 0; step < steps; step++, when += 2000) {
+        const [latitude, longitude] = toward(from, to, step / steps);
+        if (straight([latitude, longitude], real) < 0.03) closest ??= when;
+        chord.watches[0].success({coords: {latitude, longitude, accuracy: 10, speed: 25}, timestamp: when});
+      }
+    }
+    const what = withRoute ? 'with a route' : 'without a route';
+    const chordLog = JSON.parse(chord.store.get('trainlog'));
+    assert.deepEqual(chordLog.map(entry => entry.id), line, what);
+    assert.ok(straight(chiraila, real) < 0.05, `${what}: CPBH is watched at its real place`);
+    assert.ok(Math.abs(chordLog[1].t - closest) <= 20000, `${what}: CPBH is passed when the train is at it`);
   }
 
   // Choosing which stations are logged: an unticked route station is skipped, a ticked one is logged, and a

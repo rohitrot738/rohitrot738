@@ -24,6 +24,8 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .card{background:var(--card);border-radius:10px;padding:10px 12px;margin:8px 0}
 #clock-card{background:#1e293b;color:#e2e8f0}
 .small{color:var(--muted);font-size:13px}
+/* The privacy policy and the terms: a card's heading on its own line, its text and list close under it. */
+#page-privacy p,#page-terms p,#page-privacy ul,#page-terms ul{margin:6px 0 0}#page-privacy ul,#page-terms ul{padding-left:22px}
 .suggest{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .suggest button{display:block;width:100%;text-align:left;background:var(--raised);color:var(--on-alt);margin:2px 0;padding:8px 10px}
 /* Log entries: a halt is marked amber, a station passed without stopping green. */
