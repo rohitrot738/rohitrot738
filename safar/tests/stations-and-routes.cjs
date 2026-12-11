@@ -66,6 +66,20 @@ module.exports = async () => {
   assert.ok(straight(placeOf('CPBH'), [24.8618, 84.2806]) < 0.05, 'CPBH stands where OpenStreetMap has it');
   assert.ok((straight(placeOf('SEB'), placeOf('CPBH')) + straight(placeOf('CPBH'), placeOf('AUBR')))
     / straight(placeOf('SEB'), placeOf('AUBR')) < 1.05, 'CPBH is on its line, between SEB and AUBR');
+  // Wherever a third source could tell, OSM was the one that was right (Wikidata 100 times to DataMeet's twice; that
+  // user 3 times out of 3). So of the rest that disagreed by more than a kilometre, 655 stand where OSM has them, when
+  // its spot has the same name, lies on the track, in its line's order and on no other station: Bagahabishunpur and
+  // Barkisalaiya where the user put them (36 m and 31 m from OSM's spot; DataMeet had Barkisalaiya 7.6 km off),
+  // Petlad Junction 14.7 km off and 336 m from the track, Murthiha 19.9 km off.
+  for (const [code, lat, lon] of [['BCJ', 24.8231, 84.2134], ['BSYA', 24.7163, 84.1383], ['PTD', 22.4857, 72.8017],
+    ['MUH', 28.1825, 81.2720]])
+    assert.ok(straight(placeOf(code), [lat, lon]) < 0.05, `${code} stands where OpenStreetMap has it`);
+  // Every station moved from DataMeet's place is written down with that place and why, and the credits count them.
+  const moved = JSON.parse(fs.readFileSync(require('path').join(SAFAR, '..', 'irsd', 'osm', 'moved-stations.json'), 'utf8')).stations;
+  assert.deepEqual(moved.filter(m => !rowOf.has(m.code) || straight(placeOf(m.code), m.to) > 0.001
+    || Math.abs(straight(m.from, m.to) - m.km) > 0.01).map(m => m.code), []);
+  assert.equal(new Set(moved.map(m => m.code)).size, moved.length);
+  assert.ok(html.includes(`with ${moved.length} positions taken from OpenStreetMap`), 'the credits count the moved stations');
   for (const group of [['ABW', 'DHH', 'FLM', 'NGTG', 'BXT'], ['COB', 'DWT', 'VTG']])
     for (const [n, a] of group.entries()) for (const b of group.slice(n + 1))
       assert.ok(straight(placeOf(a), placeOf(b)) > 1, `${a} and ${b} no longer share a spot`);

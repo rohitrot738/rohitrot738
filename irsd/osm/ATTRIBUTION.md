@@ -21,7 +21,9 @@ IDs/tags/track relationships under ODbL. Approximate fallback stations are
 identified separately in the CSV and are not represented as DataMeet records.
 No WIMT/IRSD records are included in OSM releases.
 
-202 positions in that catalog were themselves taken from OSM (stations DataMeet had placed
+857 positions in that catalog were themselves taken from OSM (stations DataMeet had placed
 on top of a neighbouring station, off the railway, or out of their line's order, ones
-where Wikidata's own position agrees with OSM's, and one a user who travels the line found
-wrong in DataMeet); for those the comparison is not independent.
+where Wikidata's own position agrees with OSM's, one a user who travels the line found
+wrong in DataMeet, and ones more than a kilometre from DataMeet's place where OSM's spot
+has the same name and lies on the track, in its line's order and on no other station;
+moved-stations.json lists each); for those the comparison is not independent.
