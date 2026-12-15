@@ -62,6 +62,12 @@ module.exports = async () => {
   assert.deepEqual(crewOf([[390, [100, 'LIST OF ASSOCIATED CREW ' + LP]], [430, [280, ALP]]]), both);
   // Both on one line, as a wide screen can show them.
   assert.deepEqual(crewOf([[390, [60, LP + ' ' + ALP]]]), both);
+  // Each designation of a Loco Pilot (goods, mail, passenger, shunting) is the Loco Pilot's, read with a 1 or an I for
+  // its L too; ALP and SALP are the Assistant's.
+  for (const designation of ['LPG', 'LPM', 'LPP', 'LPS', 'LP', '1PP', 'IPM']) {
+    assert.deepEqual(crewOf(screen(`RAM KUMAR II (DFC)(XYZ1234) - ${designation} (919876543210)`,
+      'SHYAM SUNDAR(DFC)(XYZ5678) - ALP (919123456789)')), both, designation);
+  }
   // Whose box a line is for goes by the designation, not the order; a guard's line is left out, and of two Loco
   // Pilots the first is taken.
   assert.deepEqual(crewOf(screen(ALP, 'MOHAN LAL (XYZ0001) - GG (919000000001)', LP, 'HARI OM (XYZ2222) - LPM (919000000002)')), both);
