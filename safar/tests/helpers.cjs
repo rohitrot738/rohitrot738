@@ -101,5 +101,20 @@ const csvParts = text => {
   return {top: lines.slice(0, at), rows: lines.slice(at + 1)};
 };
 
-module.exports = {fs, vm, assert, SAFAR, html, script, pageMessages, setup, rowName, lineText, clockTime, rowBox, fix, flush,
+// A page as the scanner (SafarScan) reads it: rows of [x, text] cells at a height, the page slanted (each line's
+// corners say so), and the lines in no particular order, as ML Kit gives them, by blocks.
+function scanned(rows, {slope = 0.03, codes = []} = {}) {
+  const lines = [];
+  for (const [y, ...cells] of rows) {
+    for (const [x, text] of cells) {
+      const width = 13 * text.length, height = 28, top = y + slope * x, end = top + slope * width;
+      lines.push({text, box: [x, Math.round(Math.min(top, end)), x + width, Math.round(Math.max(top, end) + height)],
+        corners: [[x, top], [x + width, end], [x + width, end + height], [x, top + height]].map(p => p.map(Math.round))});
+    }
+  }
+  const order = lines.map((line, i) => [(i * 7919) % lines.length, line]).sort((p, q) => p[0] - q[0]);
+  return {width: 1654, height: 2339, lines: order.map(p => p[1]), codes};
+}
+
+module.exports = {scanned, fs, vm, assert, SAFAR, html, script, pageMessages, setup, rowName, lineText, clockTime, rowBox, fix, flush,
   routeSummary, stationFetcher, read, glide, entriesOf, LOG_HEAD, csvParts};

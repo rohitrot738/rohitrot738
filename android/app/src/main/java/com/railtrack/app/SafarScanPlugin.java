@@ -55,9 +55,10 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The BPC scanner. Google's document scanner takes the page, from the camera or a photo in the phone's gallery, finds
- * its edges and makes it flat; then ML Kit reads it, on the phone: its text, line by line with where each line is, and
- * its square code (a Data Matrix with the BPC's number). The page makes the train details out of that (bpc.js).
+ * The scanner of Scan BPC and Scan LP/ALP. Google's document scanner takes the page (a BPC, or CMS's sign-on screen),
+ * from the camera or a photo in the phone's gallery, finds its edges and makes it flat; then ML Kit reads it, on the
+ * phone: its text, line by line with where each line is, and a square code (a BPC's Data Matrix, with its number). The
+ * page makes the train details out of that (bpc.js, crew.js).
  * The scanned picture is deleted as soon as it is read: nothing of it is kept, and nothing is sent anywhere.
  *
  * The scanner and the reader come with Google Play services, which download them the first time (that needs the
@@ -231,7 +232,7 @@ public class SafarScanPlugin extends Plugin {
         TextRecognizer text = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         BarcodeScanner codes = BarcodeScanning.getClient(CODES);
         try {
-            awaitModules("reader", text, codes);
+            awaitModules("text reader", text, codes);
             Text found = Tasks.await(text.process(image), 60, TimeUnit.SECONDS);
             List<Barcode> barcodes = Collections.emptyList();
             try {
@@ -248,7 +249,7 @@ public class SafarScanPlugin extends Plugin {
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             if (cause instanceof MlKitException && ((MlKitException) cause).getErrorCode() == MlKitException.UNAVAILABLE) {
-                call.reject("The BPC reader is still being downloaded by Google Play services (it needs the internet once). "
+                call.reject("The text reader is still being downloaded by Google Play services (it needs the internet once). "
                     + "Please try again in a minute.", "DOWNLOAD", e);
             } else {
                 call.reject("The page could not be read: " + describe(cause), "READ_FAILED", e);
@@ -359,7 +360,7 @@ public class SafarScanPlugin extends Plugin {
     }
 
     /**
-     * Returns once Google Play services has the BPC scanner or reader ("what": the API's own name for the user),
+     * Returns once Google Play services has the scanner or the text reader ("what": its name for the user),
      * downloading it first if it must (the first scan). On the worker thread.
      */
     private void awaitModules(String what, OptionalModuleApi... apis) throws ModuleMissing, InterruptedException {
@@ -387,15 +388,15 @@ public class SafarScanPlugin extends Plugin {
             ModuleInstallResponse response = Tasks.await(modules.installModules(request.build()), 30, TimeUnit.SECONDS);
             if (response.areModulesAlreadyInstalled()) return;
             if (!over.await(DOWNLOAD_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                throw new ModuleMissing("The BPC " + what + " is still being downloaded by Google Play services. Please "
+                throw new ModuleMissing("The " + what + " is still being downloaded by Google Play services. Please "
                     + "try again in a minute, with the internet on.");
             }
             if (state.get() != ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED) {
-                throw new ModuleMissing("Google Play services could not download the BPC " + what + ". Please turn on "
+                throw new ModuleMissing("Google Play services could not download the " + what + ". Please turn on "
                     + "the internet and try again.");
             }
         } catch (ExecutionException | TimeoutException e) {
-            throw new ModuleMissing("Google Play services could not get the BPC " + what + ": " + describe(e)
+            throw new ModuleMissing("Google Play services could not get the " + what + ": " + describe(e)
                 + ". Please turn on the internet and try again.");
         } finally {
             modules.unregisterListener(listener);

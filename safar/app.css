@@ -38,12 +38,12 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .form-grid .head{grid-column:1/-1;margin:10px 0 2px}.form-grid .head:first-child{margin-top:0}
 /* The GDR's list of stations and sidings: the whole width, under its box. */
 .form-grid .suggest{grid-column:1/-1}
-/* The BPC scanner's answer: a tick, the box's name and what was read, a note under them; a box filled from the BPC is
-   marked yellow until it is changed. */
-.bpc-review label{display:grid;grid-template-columns:auto minmax(0,2fr) minmax(0,3fr);gap:2px 10px;align-items:center;
+/* A scanner's answer (Scan BPC, Scan LP/ALP): a tick, the box's name and what was read, a note under them; a box
+   filled from a scan is marked yellow until it is changed. */
+.scan-review label{display:grid;grid-template-columns:auto minmax(0,2fr) minmax(0,3fr);gap:2px 10px;align-items:center;
   padding:8px 0;border-bottom:1px solid var(--raised);overflow-wrap:anywhere}
-.bpc-review .note{grid-column:2/-1;color:var(--muted);font-size:13px}
-input.from-bpc:not([type=checkbox]):not([type=radio]){border:2px solid #ca8a04;background:#fef9c3}
+.scan-review .note{grid-column:2/-1;color:var(--muted);font-size:13px}
+input.from-bpc:not([type=checkbox]):not([type=radio]),input.from-cms:not([type=checkbox]):not([type=radio]){border:2px solid #ca8a04;background:#fef9c3}
 /* Remarks: a dropdown showing the remark in use, its list opening under it, the one in use marked (in the full-screen
    clock, which is on its side, three to a row, so that the list fits without scrolling); the box for one's own words
    beside Save; in the log, a halt's remark beside its button. The remark window lies over everything, the
