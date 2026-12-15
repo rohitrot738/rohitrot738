@@ -92,6 +92,14 @@ const read = name => JSON.parse(fs.readFileSync(path.join(SAFAR, name), 'utf8'))
 // Fixes along longitude 77, [lat, time, speed] each; and the log's entries as [type, name, from, to].
 const glide = (app, steps) => { for (const [lat, t, speed] of steps) app.watches[0].success(fix(lat, t, speed)); };
 const entriesOf = app => JSON.parse(app.store.get('trainlog') || '[]').map(e => [e.type, e.name, e.arr ?? e.t, e.dep ?? null]);
+// A CSV download in its parts: the lines above the journey log's line of column names (the train details, and an
+// empty line), and the log's rows under it.
+const LOG_HEAD = 'Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark';
+const csvParts = text => {
+  const lines = text.split('\n'), at = lines.indexOf(LOG_HEAD);
+  assert.ok(at >= 0, text);
+  return {top: lines.slice(0, at), rows: lines.slice(at + 1)};
+};
 
 module.exports = {fs, vm, assert, SAFAR, html, script, pageMessages, setup, rowName, lineText, clockTime, rowBox, fix, flush,
-  routeSummary, stationFetcher, read, glide, entriesOf};
+  routeSummary, stationFetcher, read, glide, entriesOf, LOG_HEAD, csvParts};

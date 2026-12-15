@@ -97,22 +97,22 @@ function csvTime(t) {
   const d = new Date(t), two = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
-// The train details first, once: a line of their names and a line of what was filled in (empty cells for fields not
-// filled in). Then an empty line, and the journey log: a line of its column names, then a row for each entry. A station
-// is named with its code (none for a stop on the way); where its data came from is not written.
+// The train details first (trainDetailsCsv: the train's in two tables side by side, and under them the crew's). Then
+// an empty line, and the journey log: a line of its column names, then a row for each entry. A station is named with
+// its code (none for a stop on the way); where its data came from is not written.
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
-  const names = list => list.map(name => /[",\n]/.test(name) ? quote(name) : name).join(',');
-  const train = trainDetailsCsv(quote), before = entriesBefore();
+  const name = text => /[",\n]/.test(text) ? quote(text) : text;
+  const before = entriesBefore();
   // Passing speed: the speed a station was passed at; top speed: the highest speed on the way to the entry from the
   // one before; remark: why the train stopped there.
   const rows = log.map(e => [quote(englishName(e.name)), quote(stationCode(e)), ...(e.type === 'halt'
     ? ['halt', csvTime(e.arr), csvTime(e.dep), '']
     : ['pass', csvTime(e.t), '', Number.isFinite(e.kmh) ? e.kmh : '']),
     topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? quote(e.remark) : ''].join(','));
-  return [names(train.head), train.cells.join(','), '', names(CSV_LOG_HEAD), ...rows].join('\n');
+  return [...trainDetailsCsv(quote, name), '', CSV_LOG_HEAD.map(name).join(','), ...rows].join('\n');
 }
 function csvName(now = new Date()) {
   const two = n => String(n).padStart(2, '0');

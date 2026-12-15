@@ -1,5 +1,5 @@
 // The journey log: halts and passes logged from the fixes, the station lists, the native side, speed monitoring.
-const {fs, assert, SAFAR, html, setup, lineText, clockTime, fix, flush, routeSummary, stationFetcher} = require('./helpers.cjs');
+const {fs, assert, SAFAR, html, setup, lineText, clockTime, fix, flush, routeSummary, stationFetcher, csvParts} = require('./helpers.cjs');
 
 module.exports = async () => {
   let requests = 0;
@@ -119,13 +119,14 @@ module.exports = async () => {
   assert.equal(savedFiles.length, 1);
   assert.match(savedFiles[0].name, /^train-log-\d{4}-\d{2}-\d{2}-\d{4}\.csv$/);
   assert.equal(savedFiles[0].mimeType, 'text/csv');
-  // The train details come first (their names, then a line of empty cells: none filled in here) and an empty line;
-  // then the log, where a station's data came from is not written.
-  const [trainHead, trainValues, gap, ...csvRows] = savedFiles[0].text.split('\n');
-  assert.ok(trainHead.startsWith('Date,Train No,Engine No,') && trainHead.endsWith(',LP CUG,ALP CUG,VHF,Loco Due'), trainHead);
-  assert.deepEqual([trainValues, gap], [','.repeat(31), '']);
-  assert.deepEqual(csvRows, ['Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark',
-    '"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
+  // The train details come first (none filled in here: their names, with empty cells): the train's in two tables side
+  // by side, ten rows, and after an empty line the crew's, a line of names and one of empty cells. Then an empty line,
+  // and the log, where a station's data came from is not written.
+  const csvTop = csvParts(savedFiles[0].text).top;
+  assert.deepEqual([csvTop.length, csvTop[0], csvTop[9], csvTop[10], csvTop[12], csvTop[13]],
+    [14, 'Date,,,Ex,', 'Commodity,,,Loco Due,', '', ','.repeat(11), '']);
+  assert.ok(csvTop[11].startsWith('Loco Pilot Name,') && csvTop[11].endsWith(',LP CUG,ALP CUG,VHF'), csvTop[11]);
+  assert.deepEqual(csvParts(savedFiles[0].text).rows, ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
     '"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""']);
   assert.equal(csvApp.elements['csv-status'].hidden, false);
   assert.equal(csvApp.elements['csv-status'].textContent, `Saved to Download: ${savedFiles[0].name}`);
@@ -177,7 +178,7 @@ module.exports = async () => {
   const speedyFiles = [];
   speedy.context.window.Capacitor = nativeFiles(options => { speedyFiles.push(options); return {saved: true, name: options.name}; });
   await speedy.elements.csv.onclick();
-  assert.equal(speedyFiles[0].text.split('\n')[4], '"Test Station","TST",pass,1970-01-01 05:31:58,,72,63,');
+  assert.equal(csvParts(speedyFiles[0].text).rows[0], '"Test Station","TST",pass,1970-01-01 05:31:58,,72,63,');
   // A record and a log kept from before: the top speed (as 10-second averages) and the average while running, in
   // one line; opened, a graph of the journey's speed with the stations on it, when and between which stations the
   // top speed was, and how long the train ran and stood. Here: 5 min standing, 30 min at 100 km/h, 1 min at 120,

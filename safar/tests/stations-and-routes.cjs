@@ -1,5 +1,6 @@
 // Where stations stand, a slow train's station, mail or goods, and routes: found, via stations, ticks, the two screens.
-const {fs, assert, SAFAR, html, setup, rowName, lineText, clockTime, rowBox, fix, flush, stationFetcher, read, glide, entriesOf} = require('./helpers.cjs');
+const {fs, assert, SAFAR, html, setup, rowName, lineText, clockTime, rowBox, fix, flush, stationFetcher, read, glide, entriesOf,
+  LOG_HEAD, csvParts} = require('./helpers.cjs');
 
 module.exports = async () => {
   const database = JSON.parse(fs.readFileSync(require('path').join(SAFAR, 'stations.json'), 'utf8'));
@@ -418,8 +419,8 @@ module.exports = async () => {
   fastPast.elements['clock-full'].onclick();
   fastPast.elements['clock-log'].onclick();
   assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['60', '29']);
-  const csvRows = fastPast.context.logCsv().split('\n').slice(3), topColumn = csvRows[0].split(',').indexOf('Top speed on the way (km/h)');
-  assert.deepEqual(csvRows.slice(1).map(row => row.split(',')[topColumn]), ['29', '60']);
+  const topColumn = LOG_HEAD.split(',').indexOf('Top speed on the way (km/h)');
+  assert.deepEqual(csvParts(fastPast.context.logCsv()).rows.map(row => row.split(',')[topColumn]), ['29', '60']);
 
   // ---- A fix without a speed of its own (from Wi-Fi or mobile towers, or a phone that gives none): its speed is worked
   // out from the distance from the fix before it when both are within 50 m, shown on the dial and recorded, as up to

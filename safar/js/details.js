@@ -1,8 +1,7 @@
 // Train details: what a guard notes down for each train (the date, the train, its engine and brake power
 // certificate, its load and brakes, and the crew), filled in on the Train details page and kept on this phone only.
-// The CSV download starts with them: a line of their names, and under it what was filled in. Each field: its key (its
-// box is td-<key>), its name in the CSV, and whether it is a date (kept as 2026-12-12, as a date box gives it, and
-// written in the CSV as 12/12/2026).
+// The CSV download starts with them (trainDetailsCsv). Each field: its key (its box is td-<key>), its name in the CSV,
+// and whether it is a date (kept as 2026-12-12, as a date box gives it, and written in the CSV as 12/12/2026).
 const TRAIN_DETAILS_KEY = 'safar-train-details';
 const TRAIN_FIELDS = [
   ['date', 'Date', true], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'],
@@ -56,13 +55,20 @@ function emptyTrainDetails() {
   showTrainDetails();
   $('td-status').textContent = 'Emptied: fill in the next train.';
 }
-// The train details in the CSV: their names (head), for its first line, and what was filled in (cells), for the line
-// under it; a field not filled in is an empty cell.
-function trainDetailsCsv(quote) {
+// The train details at the top of the CSV, as its lines. The train's own (all but the crew and their radio) are two
+// tables side by side, half the fields in each: a row for each field, its name and beside it what was filled in, then
+// an empty column and the other table's. Under them, after an empty line, the crew's (Loco Pilot, Assistant Loco Pilot,
+// Previous Guard) and the radio's (LP CUG, ALP CUG, VHF): a line of their names and a line of what was filled in. A
+// field not filled in is an empty cell; name quotes a field's name if it has to be.
+const CREW_FIELD = /^(lp|alp|guard)-|^vhf$/;
+function trainDetailsCsv(quote, name) {
   const kept = readTrainDetails();
   const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
-  return {head: TRAIN_FIELDS.map(f => f.label),
-    cells: TRAIN_FIELDS.map(f => kept[f.key] ? quote(f.date ? date(kept[f.key]) : kept[f.key]) : '')};
+  const cell = f => kept[f.key] ? quote(f.date ? date(kept[f.key]) : kept[f.key]) : '';
+  const train = TRAIN_FIELDS.filter(f => !CREW_FIELD.test(f.key)), crew = TRAIN_FIELDS.filter(f => CREW_FIELD.test(f.key));
+  const half = Math.ceil(train.length / 2), left = train.slice(0, half), right = train.slice(half);
+  const tables = left.map((f, i) => [name(f.label), cell(f), ...(right[i] ? ['', name(right[i].label), cell(right[i])] : [])]);
+  return [...tables.map(row => row.join(',')), '', crew.map(f => name(f.label)).join(','), crew.map(cell).join(',')];
 }
 
 // Remarks: why the train stopped, one of REMARKS or the guard's own words, chosen from a dropdown. The stop in
