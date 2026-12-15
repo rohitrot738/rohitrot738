@@ -1,18 +1,19 @@
 // Train details: what a guard notes down for each train (the date, the train, its engine and brake power
 // certificate, its load and brakes, and the crew), filled in on the Train details page and kept on this phone only.
 // The CSV download starts with them (trainDetailsCsv). Each field: its key (its box is td-<key>), its name in the CSV,
-// and whether it is a date (kept as 2026-12-12, as a date box gives it, and written in the CSV as 12/12/2026).
+// and whether it is a date (kept as 2026-12-12, as a date box gives it, and written in the CSV as 12/12/2026). The
+// train's own fields are in the order the user asked for, the order of the page and of the CSV's tables.
 const TRAIN_DETAILS_KEY = 'safar-train-details';
 const TRAIN_FIELDS = [
   ['date', 'Date', true], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'],
-  ['bpc', 'OPRS/BPC No'], ['issued', 'Issue Date', true], ['validity', 'Validity'], ['bpcfrom', 'BPC Issued From'],
-  ['load', 'Load'], ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'],
+  ['locodue', 'Loco Due', true], ['bpc', 'OPRS/BPC No'], ['bpcfrom', 'BPC Issued From'], ['issued', 'Issue Date', true],
+  ['validity', 'Validity'], ['load', 'Load'], ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'],
   ['bp', 'BP percentage'], ['bmbs', 'BMBS'], ['bptype', 'BP Type'], ['speed', 'Speed'], ['gdr', 'GDR'],
   ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
   ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
   ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
   ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
-  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF'], ['locodue', 'Loco Due', true]
+  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']
 ].map(([key, label, date = false]) => ({key, label, date}));
 
 // What is kept: the fields filled in, as text; anything else kept is left out.

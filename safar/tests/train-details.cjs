@@ -3,15 +3,16 @@
 // in the log.
 const {assert, html, setup, lineText, clockTime, fix, flush, stationFetcher, glide, LOG_HEAD, csvParts} = require('./helpers.cjs');
 
-// The form's fields in the order of the paper form, each by its box (td-<key>) and its name in the CSV.
-const FIELDS = [['date', 'Date'], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'], ['bpc', 'OPRS/BPC No'],
-  ['issued', 'Issue Date'], ['validity', 'Validity'], ['bpcfrom', 'BPC Issued From'], ['load', 'Load'], ['commodity', 'Commodity'],
-  ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'], ['bp', 'BP percentage'], ['bmbs', 'BMBS'], ['bptype', 'BP Type'], ['speed', 'Speed'],
-  ['gdr', 'GDR'], ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
+// The form's fields, each by its box (td-<key>) and its name in the CSV: the train's own in the order the user asked
+// for (the page's, and the CSV's two tables'), then the crew's.
+const FIELDS = [['date', 'Date'], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'], ['locodue', 'Loco Due'],
+  ['bpc', 'OPRS/BPC No'], ['bpcfrom', 'BPC Issued From'], ['issued', 'Issue Date'], ['validity', 'Validity'], ['load', 'Load'],
+  ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'], ['bp', 'BP percentage'], ['bmbs', 'BMBS'],
+  ['bptype', 'BP Type'], ['speed', 'Speed'], ['gdr', 'GDR'], ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
   ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
   ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
   ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
-  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF'], ['locodue', 'Loco Due']];
+  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']];
 const REMARKS = ['Loop ON', 'Starter ON', 'Home Signal ON', 'Gate Signal ON', 'IBH ON', 'ACP', 'Advance Signal ON', 'Stopped by unknown reason'];
 
 module.exports = async () => {
@@ -20,11 +21,14 @@ module.exports = async () => {
   const boxesOf = app => FIELDS.map(([key]) => app.elements['td-' + key].value);
   const emptyForm = FIELDS.map(([key]) => key === 'date' ? today : '');
 
-  // ---- The page: from the menu and from the main screen, each field a name beside its box; two of them dates.
+  // ---- The page: from the menu and from the main screen, each field a name beside its box; three of them dates.
   for (const [key] of FIELDS) assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><input id="td-${key}"`), key);
   for (const key of ['date', 'issued', 'locodue']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
-  // Loco Due, the date the engine is due at its shed, is the last field in the CSV and under Loco Shed on the page.
-  assert.match(html, /<input id="td-shed"[^>]*>\n  <label for="td-locodue">Loco Due<\/label>/);
+  // The page has the train's own fields in the order of the CSV's two tables (the user's): Loco Due under Loco Shed,
+  // BPC Issued From under OPRS/BPC No.
+  const crewKey = /^(lp|alp|guard)-|^vhf$/;
+  assert.deepEqual([...html.matchAll(/<input id="td-([a-z-]+)"/g)].map(m => m[1]).filter(key => !crewKey.test(key)),
+    FIELDS.map(([key]) => key).filter(key => !crewKey.test(key)));
   const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
   await flush();
   const el = id => app.context.document.getElementById(id);
@@ -94,16 +98,16 @@ module.exports = async () => {
   const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
     [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
   const tables = [
-    'Date,"12/12/2026",,Ex,',
-    'Train No,"GPTH",,Tonnage (T),',
-    'Engine No,"33049 + 33240",,BP percentage,',
-    'Loco Shed,,,BMBS,',
+    'Date,"12/12/2026",,Commodity,',
+    'Train No,"GPTH",,Ex,',
+    'Engine No,"33049 + 33240",,Tonnage (T),',
+    'Loco Shed,,,BP percentage,',
+    'Loco Due,"20/12/2026",,BMBS,',
     'OPRS/BPC No,,,BP Type,',
-    'Issue Date,"06/12/2026",,Speed,',
-    'Validity,"06/12/2026 to 09/01/2027",,GDR,',
-    'BPC Issued From,,,Last Vehicle,',
-    'Load,,,Sign ON,',
-    'Commodity,,,Loco Due,"20/12/2026"'];
+    'BPC Issued From,,,Speed,',
+    'Issue Date,"06/12/2026",,GDR,',
+    'Validity,"06/12/2026 to 09/01/2027",,Last Vehicle,',
+    'Load,,,Sign ON,'];
   const crew = [
     'Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG', '"Ramesh ""Babu"" Kumar",,,',
     'Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG', ',,,',
@@ -112,16 +116,16 @@ module.exports = async () => {
   const details = tables.map((row, i) => i < crew.length ? `${row},,${crew[i]}` : row);
   const noDetails = details.map(row => row.replace(/"(?:[^"]|"")*"/g, ''));
   assert.deepEqual(noDetails, [
-    'Date,,,Ex,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
-    'Train No,,,Tonnage (T),,,,,,',
-    'Engine No,,,BP percentage,,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
-    'Loco Shed,,,BMBS,,,,,,',
-    'OPRS/BPC No,,,BP Type,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
-    'Issue Date,,,Speed,,,,,',
-    'Validity,,,GDR,,,VHF',
-    'BPC Issued From,,,Last Vehicle,,,',
-    'Load,,,Sign ON,',
-    'Commodity,,,Loco Due,']);
+    'Date,,,Commodity,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
+    'Train No,,,Ex,,,,,,',
+    'Engine No,,,Tonnage (T),,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
+    'Loco Shed,,,BP percentage,,,,,,',
+    'Loco Due,,,BMBS,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
+    'OPRS/BPC No,,,BP Type,,,,,',
+    'BPC Issued From,,,Speed,,,VHF',
+    'Issue Date,,,GDR,,,',
+    'Validity,,,Last Vehicle,',
+    'Load,,,Sign ON,']);
   const entries = ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
   assert.deepEqual(withDetails.context.logCsv().split('\n'), [...details, '', LOG_HEAD, ...entries]);
   // Every field of the form is in it, once.
@@ -135,7 +139,7 @@ module.exports = async () => {
   assert.deepEqual(setup(stationFetcher([['NAT', 'Native Station', 28, 77]])).context.logCsv().split('\n'), [...noDetails, '', LOG_HEAD]);
   // What was filled in with a comma or quotes in it stays in its own cell.
   const awkward = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify({ex: 'DDU, "yard" 2'})]]);
-  assert.equal(awkward.context.logCsv().split('\n')[0], 'Date,,,Ex,"DDU, ""yard"" 2",,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG');
+  assert.equal(awkward.context.logCsv().split('\n')[1], 'Train No,,,Ex,"DDU, ""yard"" 2",,,,,');
   // The station's code: an OpenStreetMap station's own when it has one, never the app's names for its stations
   // (OSM:..., MY:...); a stop on the way has none.
   const codes = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify([

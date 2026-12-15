@@ -778,16 +778,16 @@ async function main() {
   const logAt = csvLines.indexOf('Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark');
   const csvTop = logAt < 0 ? csvLines : csvLines.slice(0, logAt), csvRows = logAt < 0 ? [] : csvLines.slice(logAt + 1);
   const emptyDetails = [
-    'Date,,,Ex,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
-    'Train No,,,Tonnage (T),,,,,,',
-    'Engine No,,,BP percentage,,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
-    'Loco Shed,,,BMBS,,,,,,',
-    'OPRS/BPC No,,,BP Type,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
-    'Issue Date,,,Speed,,,,,',
-    'Validity,,,GDR,,,VHF',
-    'BPC Issued From,,,Last Vehicle,,,',
-    'Load,,,Sign ON,',
-    'Commodity,,,Loco Due,', ''];
+    'Date,,,Commodity,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
+    'Train No,,,Ex,,,,,,',
+    'Engine No,,,Tonnage (T),,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
+    'Loco Shed,,,BP percentage,,,,,,',
+    'Loco Due,,,BMBS,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
+    'OPRS/BPC No,,,BP Type,,,,,',
+    'BPC Issued From,,,Speed,,,VHF',
+    'Issue Date,,,GDR,,,',
+    'Validity,,,Last Vehicle,',
+    'Load,,,Sign ON,', ''];
   check(JSON.stringify(csvTop) === JSON.stringify(emptyDetails) && csvRows.length > 0,
     'the saved CSV has the train details at its top (three tables side by side), then the journey log',
     csvRows[0] || csvLines.slice(0, 12).join(' / '));
