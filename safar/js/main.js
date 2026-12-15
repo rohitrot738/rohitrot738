@@ -30,8 +30,9 @@ for (const page of PAGES) {
   $('back-' + page).onclick = closePage;
 }
 $('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
-// Train details, from the menu and from the main screen: the boxes as kept (an empty form with today's date).
-$('menu-train').onclick = $('details-open').onclick = () => { showTrainDetails(); openPage('train'); };
+// Train details, from the menu and from the main screen: the boxes as kept (an empty form with today's date), and in
+// the app "Scan BPC".
+$('menu-train').onclick = $('details-open').onclick = () => { showTrainDetails(); showBpcCard(); openPage('train'); };
 for (const from of ['about', 'account']) for (const page of ['privacy', 'terms'])
   $(`${from}-${page}`).onclick = () => openPage(page, from);
 $('here-button').onclick = placeHere;

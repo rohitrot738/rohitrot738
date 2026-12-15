@@ -53,6 +53,7 @@ function saveTrainDetails(tidyBoxes = false) {
 function emptyTrainDetails() {
   if (!confirm('Empty the train details, for the next train?')) return;
   try { localStorage.removeItem(TRAIN_DETAILS_KEY); } catch (e) { console.warn('Train details not emptied', e); }
+  for (const {key} of TRAIN_FIELDS) $('td-' + key).className = '';
   showTrainDetails();
   $('td-status').textContent = 'Emptied: fill in the next train.';
 }
@@ -261,7 +262,8 @@ $('remark-sheet').hidden = true;
 $('stop-remark').hidden = true;
 $('clock-remark').hidden = true;
 
-for (const {key} of TRAIN_FIELDS) $('td-' + key).oninput = () => saveTrainDetails();
+// A box filled from the BPC (bpc.js) is marked until it is changed.
+for (const {key} of TRAIN_FIELDS) $('td-' + key).oninput = () => { $('td-' + key).className = ''; saveTrainDetails(); };
 $('td-save').onclick = () => saveTrainDetails(true);
 $('td-clear').onclick = emptyTrainDetails;
 showTrainDetails();
