@@ -43,6 +43,8 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .scan-review label{display:grid;grid-template-columns:auto minmax(0,2fr) minmax(0,3fr);gap:2px 10px;align-items:center;
   padding:8px 0;border-bottom:1px solid var(--raised);overflow-wrap:anywhere}
 .scan-review .note{grid-column:2/-1;color:var(--muted);font-size:13px}
+/* What the crew scanner read, folded up: the rows as they were read, letters that look alike told apart. */
+#crew-seen-box summary{cursor:pointer;margin-top:8px}#crew-seen{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:6px 0 0}
 input.from-bpc:not([type=checkbox]):not([type=radio]),input.from-cms:not([type=checkbox]):not([type=radio]){border:2px solid #ca8a04;background:#fef9c3}
 /* Remarks: a dropdown showing the remark in use, its list opening under it, the one in use marked (in the full-screen
    clock, which is on its side, three to a row, so that the list fits without scrolling); the box for one's own words
