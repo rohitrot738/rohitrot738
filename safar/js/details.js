@@ -88,29 +88,32 @@ function emptyTrainDetails() {
   showTrainDetails();
   $('td-status').textContent = 'Emptied: fill in the next train.';
 }
-// The train details at the top of the CSV, as its lines: three tables side by side, an empty column between each two.
-// The first two are the train's own fields (all but the crew and their radio), half in each: a row for each field,
-// its name and beside it what was filled in. The third is the crew's: a line of the Loco Pilot's fields' names (Name,
-// H/Q, ID, CUG) and under it a line of what was filled in; the same for the Assistant Loco Pilot, then for the Previous
-// Guard (Name, H/Q, ID), then for the radio (VHF). A field not filled in is an empty cell; name quotes a field's name
-// if it has to be.
+// The train details as the CSV and the PDF have them: three tables. The first two (left and right) are the train's own
+// fields (all but the crew and their radio), half in each: a row for each field, [its name, what was filled in]. The
+// third (crew) is the crew's: a line of the Loco Pilot's fields' names (Name, H/Q, ID, CUG) and under it a line of what
+// was filled in; the same for the Assistant Loco Pilot, then for the Previous Guard (Name, H/Q, ID), then for the radio
+// (VHF). A field not filled in is ''.
 const CREW = ['lp', 'alp', 'guard', 'vhf'];
 // Which of CREW a field is about (lp-name: the Loco Pilot), or -1 for the train's own.
 const crewOf = f => CREW.indexOf(f.key.split('-')[0]);
-function trainDetailsCsv(quote, name) {
+function trainDetailsTables() {
   const kept = readTrainDetails();
   const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
   const text = f => kept[f.key] ? (f.date ? date(kept[f.key]) : withUnit(f, kept[f.key])) : '';
-  // A field's cell: what was filled in, after what its parts have (the GDR: "15/12/2026, <where>").
-  const cell = f => {
-    const value = [...TRAIN_FIELDS.filter(part => part.partOf === f.key), f].map(text).filter(Boolean).join(', ');
-    return value ? quote(value) : '';
-  };
-  const train = TRAIN_FIELDS.filter(f => crewOf(f) < 0 && !f.partOf), crew = CREW.map((who, i) => TRAIN_FIELDS.filter(f => crewOf(f) === i));
-  const half = Math.ceil(train.length / 2), left = train.slice(0, half), right = train.slice(half);
-  const pair = f => f ? [name(f.label), cell(f)] : ['', ''];
-  const third = crew.flatMap(fields => [fields.map(f => name(f.label)), fields.map(cell)]);
-  return Array.from({length: Math.max(half, third.length)}, (_, i) =>
+  // What was filled in for a field, after what its parts have (the GDR: "15/12/2026, <where>").
+  const value = f => [...TRAIN_FIELDS.filter(part => part.partOf === f.key), f].map(text).filter(Boolean).join(', ');
+  const train = TRAIN_FIELDS.filter(f => crewOf(f) < 0 && !f.partOf), half = Math.ceil(train.length / 2);
+  const rows = fields => fields.map(f => [f.label, value(f)]);
+  return {left: rows(train.slice(0, half)), right: rows(train.slice(half)),
+    crew: CREW.flatMap((who, i) => { const fields = TRAIN_FIELDS.filter(f => crewOf(f) === i); return [fields.map(f => f.label), fields.map(value)]; })};
+}
+// The train details at the top of the CSV, as its lines: the three tables side by side, an empty column between each
+// two. A field not filled in is an empty cell; name quotes a field's name if it has to be.
+function trainDetailsCsv(quote, name) {
+  const {left, right, crew} = trainDetailsTables(), cell = value => (value ? quote(value) : '');
+  const pair = field => field ? [name(field[0]), cell(field[1])] : ['', ''];
+  const third = crew.map((line, i) => line.map(i % 2 ? cell : name));
+  return Array.from({length: Math.max(left.length, third.length)}, (_, i) =>
     [...pair(left[i]), '', ...pair(right[i]), ...(third[i] ? ['', ...third[i]] : [])].join(','));
 }
 

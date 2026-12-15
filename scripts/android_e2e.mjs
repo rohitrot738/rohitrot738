@@ -949,6 +949,24 @@ async function main() {
     csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);
   shot('csv-saved');
+  // ---- PDF download: the same, as a PDF (its text in the PDF's own Helvetica, so it can be read here as it is).
+  quiet(() => shell('rm -f /sdcard/Download/train-log-*.pdf'));
+  await page.run(`document.getElementById('pdf').scrollIntoView({block: 'center'});`);
+  await sleep(600);
+  await tap(page, '#pdf');
+  let pdfFiles = [];
+  for (let wait = 0; wait < 10 && !pdfFiles.length; wait++) {
+    await sleep(1000);
+    pdfFiles = quiet(() => shell('ls /sdcard/Download')).split(/\s+/).filter(name => /^train-log-.*\.pdf$/.test(name));
+  }
+  const pdfNote = await page.run(`return document.getElementById('csv-status').textContent;`);
+  check(pdfFiles.length === 1 && pdfNote === `Saved to Download: ${pdfFiles[0]}`, "PDF download saves the log as a PDF in the phone's Download folder, and says so",
+    `${pdfFiles.join(', ') || 'nothing there'}; ${pdfNote}`);
+  const pdfText = pdfFiles.length ? quiet(() => shell(`cat /sdcard/Download/${pdfFiles[0]}`)) : '';
+  const pdfWrites = [...pdfText.matchAll(/\(((?:[^\\()]|\\.)*)\) Tj/g)].map(m => m[1]);
+  check(pdfText.startsWith('%PDF-1.4') && /%%EOF\s*$/.test(pdfText) && pdfWrites[0] === 'Train log' && pdfWrites.includes('Journey log') &&
+    pdfWrites.includes('Loco Pilot Name') && (!remarkChosen || pdfWrites.includes('Home Signal ON')),
+    'the saved PDF has the train details, then the journey log (with the remark chosen)', pdfWrites.slice(0, 8).join(' | ') || pdfText.slice(0, 60));
   page.close();
 
   // ---- The same clock at the phone's ordinary font size.

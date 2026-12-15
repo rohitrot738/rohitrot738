@@ -105,21 +105,38 @@ function csvTime(t) {
 // named with its code (none for a stop on the way); where its data came from is not written.
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
+// The journey log's rows, a value for each of CSV_LOG_HEAD, its times as time writes them. Passing speed: the speed a
+// station was passed at; top speed: the highest speed on the way to the entry from the one before; remark: why the
+// train stopped there.
+function logRows(time) {
+  const before = entriesBefore();
+  return log.map(e => [englishName(e.name), stationCode(e), ...(e.type === 'halt'
+    ? ['halt', time(e.arr), time(e.dep), '']
+    : ['pass', time(e.t), '', Number.isFinite(e.kmh) ? e.kmh : '']),
+    topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? e.remark : '']);
+}
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
   const name = text => /[",\n]/.test(text) ? quote(text) : text;
-  const before = entriesBefore();
-  // Passing speed: the speed a station was passed at; top speed: the highest speed on the way to the entry from the
-  // one before; remark: why the train stopped there.
-  const rows = log.map(e => [quote(englishName(e.name)), quote(stationCode(e)), ...(e.type === 'halt'
-    ? ['halt', csvTime(e.arr), csvTime(e.dep), '']
-    : ['pass', csvTime(e.t), '', Number.isFinite(e.kmh) ? e.kmh : '']),
-    topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? quote(e.remark) : ''].join(','));
+  const rows = logRows(csvTime).map(([station, code, kind, arrival, departure, passing, top, remark]) =>
+    [quote(station), quote(code), kind, arrival, departure, passing, top, remark ? quote(remark) : ''].join(','));
   return [...trainDetailsCsv(quote, name), '', CSV_LOG_HEAD.map(name).join(','), ...rows].join('\n');
 }
-function csvName(now = new Date()) {
+// The journey log as a PDF (pdf.js): what the CSV has, its times written day first, as its dates are
+// (13/11/2026 10:30:00).
+function logPdf(now = new Date()) {
   const two = n => String(n).padStart(2, '0');
-  return `train-log-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.csv`;
+  const when = (t, seconds = true) => {
+    const d = new Date(t);
+    return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}` +
+      (seconds ? `:${two(d.getSeconds())}` : '');
+  };
+  return journeyPdf({made: when(now, false), ...trainDetailsTables(), head: CSV_LOG_HEAD, rows: logRows(t => when(t))});
+}
+// The log's file name: train-log-2026-12-06-1147.csv (or .pdf).
+function logFileName(type, now = new Date()) {
+  const two = n => String(n).padStart(2, '0');
+  return `train-log-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.${type}`;
 }
 function csvStatus(text) {
   $('csv-status').textContent = text;
@@ -135,16 +152,19 @@ async function saveFile(name, text, mimeType) {
   a.download = name; a.click();
   return {};
 }
-$('csv').onclick = async () => {
-  const text = logCsv(), name = csvName();
-  if (!nativePlugin('SafarFiles')) { await saveFile(name, text, 'text/csv'); return; }
-  try {
-    const result = await saveFile(name, text, 'text/csv');
-    csvStatus(result.saved ? `Saved to Download: ${result.name || name}` : `Choose where to send ${result.name || name}`);
-  } catch (e) {
-    csvStatus(`Could not save the CSV: ${e?.message || e}`);
-  }
-};
+// "CSV download" and "PDF download": the journey log saved as a file; in the app the page says where.
+for (const [type, mimeType, make] of [['csv', 'text/csv', logCsv], ['pdf', 'application/pdf', logPdf]]) {
+  $(type).onclick = async () => {
+    const name = logFileName(type);
+    try {
+      const result = await saveFile(name, make(), mimeType);
+      if (nativePlugin('SafarFiles'))
+        csvStatus(result.saved ? `Saved to Download: ${result.name || name}` : `Choose where to send ${result.name || name}`);
+    } catch (e) {
+      csvStatus(`Could not save the ${type.toUpperCase()}: ${e?.message || e}`);
+    }
+  };
+}
 // Import and export ("Save to a file", "Load from a file"): on Station locations and on My stations and routes, each
 // saying what happened under its own buttons.
 for (const page of ['places', 'mine']) {
