@@ -10,6 +10,7 @@
 <header><button id="menu-open" type="button" aria-label="Menu">☰</button><span>📍 Safar Saathi</span></header>
 <div id="menu-shade" hidden></div>
 <nav id="menu" aria-label="Menu" hidden>
+  <button id="menu-train" type="button">🚆 Train details</button>
   <button id="menu-settings" type="button">⚙️ Settings</button>
   <button id="menu-profile" type="button">👤 Profile</button>
   <button id="menu-mine" type="button">🚉 My stations and routes</button>
@@ -55,10 +56,18 @@
 </div>
 </section>
 <section id="main-screen" hidden>
-<div class="card clock" id="clock-card"><div id="clock-time"><span id="clock-hm">--:--</span><span id="clock-sec">--</span><span id="clock-foot"></span></div><div id="clock-date"></div><div id="clock-next"><span class="what">Next: press Start</span><span class="far"></span></div><div id="clock-log" role="button"></div><div id="clock-buttons"><button id="clock-full" type="button" aria-label="Full-screen clock"></button><button id="clock-edit" type="button" aria-label="Change the clock sizes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="8.6" stroke-width="3.4" stroke-dasharray="3.377 3.377"/><circle cx="12" cy="12" r="5.6" stroke-width="3"/></svg></button></div><div id="clock-color-row"><button id="clock-color" type="button" aria-label="Choose the colour of the time"><span id="clock-color-now"></span> ▾</button><div id="clock-color-menu" hidden></div></div>
+<div class="card clock" id="clock-card"><div id="clock-time"><span id="clock-hm">--:--</span><span id="clock-sec">--</span><span id="clock-foot"></span></div><div id="clock-date"></div><div id="clock-next"><span class="what">Next: press Start</span><span class="far"></span></div><div id="clock-log" role="button"></div><div id="clock-buttons"><button id="clock-full" type="button" aria-label="Full-screen clock"></button><button id="clock-edit" type="button" aria-label="Change the clock sizes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="8.6" stroke-width="3.4" stroke-dasharray="3.377 3.377"/><circle cx="12" cy="12" r="5.6" stroke-width="3"/></svg></button><button id="clock-remark" type="button" hidden>✎ Remark</button></div><div id="clock-color-row"><button id="clock-color" type="button" aria-label="Choose the colour of the time"><span id="clock-color-now"></span> ▾</button><div id="clock-color-menu" hidden></div></div>
 <div id="clock-sizes" hidden><div class="size-row"><button id="size-time" type="button">Time</button><button id="size-dial" type="button">Speed dial</button><button id="size-date" type="button">Date</button><button id="size-next" type="button">Next station</button><button id="size-log" type="button">Journey log</button><span id="size-modes"><button id="size-auto" type="button">Auto</button><button id="size-custom" type="button">Custom</button></span></div>
 <div class="size-row"><button id="size-down" type="button" aria-label="Smaller">−</button><div id="size-track"><div id="size-fill"></div><div id="size-thumb"></div></div><button id="size-up" type="button" aria-label="Larger">+</button><span id="size-value">100%</span><button id="size-reset" type="button">Reset</button><button id="size-done" type="button">Done</button></div></div>
-<div id="size-box" hidden></div><div class="size-handle" id="size-handle-0" hidden></div><div class="size-handle" id="size-handle-1" hidden></div><div class="size-handle" id="size-handle-2" hidden></div><div class="size-handle" id="size-handle-3" hidden></div></div>
+<div id="size-box" hidden></div><div class="size-handle" id="size-handle-0" hidden></div><div class="size-handle" id="size-handle-1" hidden></div><div class="size-handle" id="size-handle-2" hidden></div><div class="size-handle" id="size-handle-3" hidden></div>
+<div id="remark-sheet" role="dialog" aria-label="Remark" hidden><div class="sheet">
+  <b id="remark-for"></b>
+  <div class="small">Remark: why the train stopped</div>
+  <div class="remark-pick"><button id="remark-pick" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="remark-now">Choose a remark</span><span aria-hidden="true">▾</span></button>
+  <div class="remark-menu" id="remark-menu" role="listbox" aria-label="Remark" hidden></div></div>
+  <div class="remark-own" id="remark-own" hidden><input id="remark-text" autocomplete="off" placeholder="Write the remark"><button id="remark-save" type="button">Save</button></div>
+  <button id="remark-remove" class="alt" type="button" hidden>Remove remark</button><button id="remark-close" class="alt" type="button">Close</button>
+</div></div></div>
 <details class="card" id="route-details" hidden><summary>Stations on the route: choose which to log</summary>
   <div id="route-choice" class="small"></div>
   <button id="route-all" class="alt" type="button">Select all</button><button id="route-none" class="alt" type="button">Clear all</button>
@@ -82,14 +91,70 @@
 <div class="speedo" id="speedo" aria-label="Speed"><b id="speed">—</b><span id="speed-unit">km/h</span></div>
 <div class="card" id="now">Nearest station: —</div>
 <div class="card" id="next">Next station: press Start</div>
+<button id="details-open" class="alt" type="button">Train details</button>
 <button id="csv" class="alt">CSV download</button>
 <button id="clear" class="alt">Clear log</button>
 <div class="card small" id="csv-status" hidden></div>
 <details class="card" id="speed-card"><summary id="speed-summary">Speed: no record yet</summary><div id="speed-graph"></div><div class="small" id="speed-notes"></div></details>
 <h3>Journey log</h3>
 <div class="card stop" id="live-stop" hidden></div>
+<div class="card stop" id="stop-remark" hidden>
+  <b>Remark</b> <span class="small">why the train stopped</span>
+  <div class="remark-pick"><button id="stop-remark-pick" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="stop-remark-now">Choose a remark</span><span aria-hidden="true">▾</span></button>
+  <div class="remark-menu" id="stop-remark-menu" role="listbox" aria-label="Remark" hidden></div></div>
+  <div class="remark-own" id="stop-remark-own" hidden><input id="stop-remark-text" autocomplete="off" placeholder="Write the remark"><button id="stop-remark-save" type="button">Save</button></div>
+  <button id="stop-remark-remove" class="alt" type="button" hidden>Remove remark</button>
+</div>
 <div class="card small" id="here-row" hidden><button id="here-button" type="button"></button> <button id="here-undo" class="alt" type="button" hidden>Undo</button> <span id="here-status"></span></div>
 <div id="log"></div>
+</section>
+<section class="page" id="page-train" hidden>
+<div class="page-bar"><button id="back-train" class="alt" type="button">← Back</button><b>Train details</b></div>
+<div class="card small">Filled in once for each train. Kept on this phone only; "CSV download" puts them at the top of the CSV, then the journey log.</div>
+<div class="card form-grid">
+  <label for="td-date">Date</label><input id="td-date" type="date">
+  <label for="td-trainno">Train No</label><input id="td-trainno" autocomplete="off" autocapitalize="characters">
+  <label for="td-engine">Engine No</label><input id="td-engine" autocomplete="off" placeholder="For example 33049 + 33240">
+  <label for="td-shed">Loco Shed</label><input id="td-shed" autocomplete="off" autocapitalize="characters">
+  <label for="td-locodue">Loco Due</label><input id="td-locodue" type="date">
+  <label for="td-bpc">OPRS/BPC No</label><input id="td-bpc" autocomplete="off">
+  <label for="td-bpcfrom">BPC Issued From</label><input id="td-bpcfrom" autocomplete="off" autocapitalize="characters">
+  <label for="td-issued">Issue Date</label><input id="td-issued" type="date">
+  <label for="td-validity">Validity</label><input id="td-validity" autocomplete="off">
+  <label for="td-load">Load</label><input id="td-load" autocomplete="off" placeholder="For example 58 BOXN">
+  <label for="td-commodity">Commodity</label><input id="td-commodity" autocomplete="off">
+  <label for="td-ex">Ex</label><input id="td-ex" autocomplete="off" autocapitalize="characters">
+  <label for="td-tonnage">Tonnage (T)</label><input id="td-tonnage" autocomplete="off" inputmode="decimal">
+  <label for="td-bp">BP percentage</label><input id="td-bp" autocomplete="off" placeholder="For example 100%">
+  <label for="td-bmbs">BMBS</label><input id="td-bmbs" autocomplete="off">
+  <label for="td-bptype">BP Type</label><input id="td-bptype" autocomplete="off" placeholder="For example Twin">
+  <label for="td-speed">Speed</label><input id="td-speed" autocomplete="off">
+  <label for="td-gdr">GDR</label><input id="td-gdr" autocomplete="off">
+  <label for="td-last">Last Vehicle</label><input id="td-last" autocomplete="off">
+  <label for="td-signon">Sign ON</label><input id="td-signon" autocomplete="off" placeholder="For example 08:30">
+</div>
+<div class="card form-grid">
+  <b class="head">Loco Pilot</b>
+  <label for="td-lp-name">Name</label><input id="td-lp-name" autocomplete="off">
+  <label for="td-lp-hq">H/Q</label><input id="td-lp-hq" autocomplete="off" autocapitalize="characters">
+  <label for="td-lp-id">ID</label><input id="td-lp-id" autocomplete="off">
+  <label for="td-lp-cug">CUG</label><input id="td-lp-cug" type="tel" inputmode="tel" autocomplete="off">
+  <b class="head">Assistant Loco Pilot</b>
+  <label for="td-alp-name">Name</label><input id="td-alp-name" autocomplete="off">
+  <label for="td-alp-hq">H/Q</label><input id="td-alp-hq" autocomplete="off" autocapitalize="characters">
+  <label for="td-alp-id">ID</label><input id="td-alp-id" autocomplete="off">
+  <label for="td-alp-cug">CUG</label><input id="td-alp-cug" type="tel" inputmode="tel" autocomplete="off">
+  <b class="head">Previous Guard</b>
+  <label for="td-guard-name">Name</label><input id="td-guard-name" autocomplete="off">
+  <label for="td-guard-hq">H/Q</label><input id="td-guard-hq" autocomplete="off" autocapitalize="characters">
+  <label for="td-guard-id">ID</label><input id="td-guard-id" autocomplete="off">
+  <b class="head">Radio</b>
+  <label for="td-vhf">VHF</label><input id="td-vhf" autocomplete="off">
+</div>
+<div class="card">
+  <button id="td-save" type="button">Save</button><button id="td-clear" class="alt" type="button">Empty the form</button>
+  <div id="td-status" class="small">Each box is kept as soon as it is filled in.</div>
+</div>
 </section>
 <section class="page" id="page-settings" hidden>
 <div class="page-bar"><button id="back-settings" class="alt" type="button">← Back</button><b>Settings</b></div>
@@ -224,14 +289,14 @@
 </section>
 <section class="page" id="page-privacy" hidden>
 <div class="page-bar"><button id="back-privacy" class="alt" type="button">← Back</button><b>Privacy policy</b></div>
-<div class="card small">Last updated 11 December 2026. Safar Saathi ("the app") logs the stations a train halts at or passes, from the phone's location. This policy says what the app does with information about you. Questions, requests and complaints: <b>araj5945@gmail.com</b>.</div>
+<div class="card small">Last updated 15 December 2026. Safar Saathi ("the app") logs the stations a train halts at or passes, from the phone's location. This policy says what the app does with information about you. Questions, requests and complaints: <b>araj5945@gmail.com</b>.</div>
 <div class="card">
   <b>Kept on your phone only</b>
   <ul>
     <li>Your location. From Start to Stop the app reads the phone's location (GPS or network) to find the stations, halts and passes and the speed, with the screen off too, while a notification shows that a journey is being logged. The last positions of a journey going on are kept until it stops, so that it carries on if Android closes the app.</li>
-    <li>The journey log (stations, times, speeds, and the place of a stop between stations), the speed record, your own stations and routes, the station locations you changed, your profile (name, mobile number, email) and your settings.</li>
+    <li>The journey log (stations, times, speeds, the place of a stop between stations, and your remarks on stops), the train details you fill in (which can name the crew, with their IDs and CUG numbers), the speed record, your own stations and routes, the station locations you changed, your profile (name, mobile number, email) and your settings.</li>
   </ul>
-  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
+  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file (with the train details at its top) go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
 </div>
 <div class="card">
   <b>If you sign in with Google</b>
@@ -335,6 +400,7 @@
 <script src="js/native.js"></script>
 <script src="js/account.js"></script>
 <script src="js/log.js"></script>
+<script src="js/details.js"></script>
 <script src="js/main.js"></script>
 <script src="js/clock.js"></script>
 <script src="js/clock-sizes.js"></script>

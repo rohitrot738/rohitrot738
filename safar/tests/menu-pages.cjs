@@ -1,4 +1,4 @@
-// The menu (☰) and its pages: settings, profile, themes, update, about, the privacy policy and the terms.
+// The menu (☰) and its pages: train details, settings, profile, themes, update, about, the privacy policy and the terms.
 const {assert, html, setup, flush, stationFetcher} = require('./helpers.cjs');
 
 module.exports = async () => {
@@ -6,7 +6,7 @@ module.exports = async () => {
   // and a route put in use from a page opens the main screen.
   const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));
   await flush();
-  const PAGES = ['settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms'];
+  const PAGES = ['train', 'settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms'];
   const screensHidden = app => ['route-screen', 'main-screen'].map(id => app.elements[id].hidden);
   const pagesShown = app => [...PAGES, 'places', 'account'].filter(page => app.elements['page-' + page].hidden === false);
   assert.deepEqual(screensHidden(withMenu), [false, true]);
@@ -66,7 +66,7 @@ module.exports = async () => {
   // and the update check send, and that the app is not Indian Railways' and can be wrong.
   const pageText = id => html.slice(html.indexOf(`id="page-${id}"`), html.indexOf('</section>', html.indexOf(`id="page-${id}"`)));
   for (const words of [/Last updated \d+ \w+ 20\d\d/, /araj5945@gmail\.com/, /Kept on your phone only/, /Your location\./,
-    /None of this is sent/, /Firebase Authentication/, /GitHub \(github\.com\)/, /No advertising, no analytics/,
+    /None of this is sent/, /your remarks on stops/, /the train details you fill in/, /Firebase Authentication/, /GitHub \(github\.com\)/, /No advertising, no analytics/,
     /"Allow all the time"/, /under 18/, /within 30 days/]) assert.match(pageText('privacy'), words);
   for (const words of [/Last updated \d+ \w+ 20\d\d/, /araj5945@gmail\.com/, /not an app of Indian Railways/,
     /logged early, late, twice or not at all/, /free trial of 7 days/, /"as is"/, /laws of India/])

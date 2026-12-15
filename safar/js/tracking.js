@@ -152,7 +152,8 @@ function showNearest(p) {
   if (nearest) $('now').textContent = `Nearest station: ${nearest.s.name} (${(nearest.d/1000).toFixed(2)} km, estimated)`;
 }
 
-function saveLog() { localStorage.setItem(KEY, JSON.stringify(log)); render(); }
+// Remarks waiting for a stop go to its halt as the log is written (details.js).
+function saveLog() { attachRemarks(); localStorage.setItem(KEY, JSON.stringify(log)); render(); }
 function addLog(e) { log.push(e); saveLog(); }
 
 // A fix's speed (m/s, or null when not known) into the speed record.
@@ -396,6 +397,7 @@ function showLiveStop(now) {
     card.textContent = `Stopped now: ${liveStop.where} — since ${fmt(liveStop.start)} (${stoodFor()} min)`;
     card.hidden = false;
   }
+  showStopRemark();
   showHere();
   showClockLog();
 }

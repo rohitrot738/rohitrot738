@@ -264,7 +264,7 @@ function anchorOf(part) {
   return part === 'dial' ? [r[2], r[1]] : part === 'time' ? [(r[0] + r[2]) / 2, r[3]] : [r[0], r[1]];
 }
 document.body.onpointerdown = event => {
-  if (!clockMode || !clockEditing || event.target?.closest?.('#clock-sizes, .size-handle, #clock-buttons')) return;
+  if (!clockMode || !clockEditing || event.target?.closest?.('#clock-sizes, .size-handle, #clock-buttons, #remark-sheet')) return;
   fingers.set(event.pointerId, [event.clientX, event.clientY]);
   const [a, b] = fingers.values();
   pinch = fingers.size === 2 ? {apart: Math.max(20, apart(a, b)), size: sizeNow()} : null;

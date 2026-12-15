@@ -29,6 +29,7 @@ function render() {
     title.textContent = text.title;
     details.textContent = text.details;
     card.append(title, details);
+    if (e.type === 'halt') card.append(remarkRow(e));
     $('log').append(card);
   }
   showClockLog();
@@ -124,7 +125,8 @@ function speedSvg(c) {
 
 // The journey log in the full-screen clock. Closed, it is one line: the stop in progress, or else the latest entry
 // in short (the time it was passed, or from when to when the train stood there), marked as in the log. Opened with
-// a tap (clockLogOpen), it lists the stop in progress and the last five entries, newest first, as the log has them.
+// a tap (clockLogOpen), it lists the stop in progress and the last five entries, newest first, as the log has them,
+// with their remarks.
 function showClockLog() {
   const box = $('clock-log'), head = document.createElement('div');
   box.className = clockLogOpen ? 'open' : '';
@@ -133,11 +135,12 @@ function showClockLog() {
     head.className = 'head';
     setLine(head, '▾ Journey log');
     const rows = [];
-    if (liveStop) rows.push(['stop', `Stopped now: ${liveStop.where}`, `since ${fmt(liveStop.start)} (${stoodFor()} min)`]);
+    const withRemark = (text, remark) => remark ? `${text} · Remark: ${remark}` : text;
+    if (liveStop) rows.push(['stop', `Stopped now: ${liveStop.where}`, withRemark(`since ${fmt(liveStop.start)} (${stoodFor()} min)`, remarkAt(liveStop.start))]);
     const before = entriesBefore();
     for (let i = log.length - 1; i >= Math.max(0, log.length - 5); i--) {
       const e = log[i], text = entryText(e, before.get(e));
-      rows.push([e.type === 'halt' ? 'stop' : 'pass', text.title, text.details]);
+      rows.push([e.type === 'halt' ? 'stop' : 'pass', text.title, withRemark(text.details, e.type === 'halt' && e.remark)]);
     }
     if (!rows.length) rows.push(['', '', 'No station logged yet.']);
     for (const [type, title, details] of rows) {

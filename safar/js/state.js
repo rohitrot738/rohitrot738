@@ -42,7 +42,7 @@ function dataStatus(text, problem = false) { const el = $('data-status'); el.tex
 // The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
 // screen shown meanwhile (a route put in use from a page) closes the page. A page opened from another page (the
 // Privacy policy from About or Account) returns to that page (pageBack).
-const PAGES = ['settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about', 'privacy', 'terms'];
+const PAGES = ['train', 'settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about', 'privacy', 'terms'];
 let screenNow = 'route', pageBack = null;
 function showScreen(name) {
   screenNow = name;
@@ -63,9 +63,10 @@ function openPage(name, from = null) {
   window.scrollTo?.(0, 0);
 }
 function closePage() { if (pageBack) openPage(pageBack); else showScreen(screenNow); }
-// The phone's Back button: the Android side asks here first. It closes the menu, then a page (true: done here);
-// otherwise it is the phone's own.
+// The phone's Back button: the Android side asks here first. It closes the remark window, the menu, then a page
+// (true: done here); otherwise it is the phone's own.
 window.safarBack = () => {
+  if ($('remark-sheet').hidden === false) { closeRemarkSheet(); return true; }
   if ($('menu').hidden === false) { closeMenu(); return true; }
   if (PAGES.some(page => $('page-' + page).hidden === false)) { closePage(); return true; }
   return false;

@@ -1,0 +1,267 @@
+// Train details: what a guard notes down for each train (the date, the train, its engine and brake power
+// certificate, its load and brakes, and the crew), filled in on the Train details page and kept on this phone only.
+// The CSV download starts with them (trainDetailsCsv). Each field: its key (its box is td-<key>), its name in the CSV,
+// and whether it is a date (kept as 2026-12-12, as a date box gives it, and written in the CSV as 12/12/2026). The
+// train's own fields are in the order the user asked for, the order of the page and of the CSV's tables.
+const TRAIN_DETAILS_KEY = 'safar-train-details';
+const TRAIN_FIELDS = [
+  ['date', 'Date', true], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'],
+  ['locodue', 'Loco Due', true], ['bpc', 'OPRS/BPC No'], ['bpcfrom', 'BPC Issued From'], ['issued', 'Issue Date', true],
+  ['validity', 'Validity'], ['load', 'Load'], ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'],
+  ['bp', 'BP percentage'], ['bmbs', 'BMBS'], ['bptype', 'BP Type'], ['speed', 'Speed'], ['gdr', 'GDR'],
+  ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
+  ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
+  ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
+  ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
+  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']
+].map(([key, label, date = false]) => ({key, label, date}));
+
+// What is kept: the fields filled in, as text; anything else kept is left out.
+function readTrainDetails() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(TRAIN_DETAILS_KEY) || '{}'), details = {};
+    if (kept && typeof kept === 'object' && !Array.isArray(kept))
+      for (const {key} of TRAIN_FIELDS) if (typeof kept[key] === 'string' && kept[key]) details[key] = kept[key];
+    return details;
+  } catch (e) { return {}; }
+}
+// Today in the phone's own time, as a date box writes it.
+function todayValue(now = new Date()) {
+  const two = n => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+// The boxes as kept; an empty form starts with today's date.
+function showTrainDetails() {
+  const kept = readTrainDetails();
+  for (const {key} of TRAIN_FIELDS) $('td-' + key).value = kept[key] || '';
+  if (!Object.keys(kept).length) $('td-date').value = todayValue();
+}
+// Kept as the boxes are, each a change (tidy: spaces at the ends and runs of spaces go); with Save the boxes show
+// it tidied too.
+function saveTrainDetails(tidyBoxes = false) {
+  const say = text => { $('td-status').textContent = text; }, details = {};
+  for (const {key} of TRAIN_FIELDS) {
+    const value = String($('td-' + key).value || '').trim().replace(/\s+/g, ' ');
+    if (value) details[key] = value;
+    if (tidyBoxes) $('td-' + key).value = value;
+  }
+  try { localStorage.setItem(TRAIN_DETAILS_KEY, JSON.stringify(details)); }
+  catch (e) { say('Not saved: the phone has no room for it.'); return; }
+  say('Saved on this phone.');
+}
+// For the next train: every box emptied, and the date today's.
+function emptyTrainDetails() {
+  if (!confirm('Empty the train details, for the next train?')) return;
+  try { localStorage.removeItem(TRAIN_DETAILS_KEY); } catch (e) { console.warn('Train details not emptied', e); }
+  showTrainDetails();
+  $('td-status').textContent = 'Emptied: fill in the next train.';
+}
+// The train details at the top of the CSV, as its lines: three tables side by side, an empty column between each two.
+// The first two are the train's own fields (all but the crew and their radio), half in each: a row for each field,
+// its name and beside it what was filled in. The third is the crew's: a line of the Loco Pilot's fields' names (Name,
+// H/Q, ID, CUG) and under it a line of what was filled in; the same for the Assistant Loco Pilot, then for the Previous
+// Guard (Name, H/Q, ID), then for the radio (VHF). A field not filled in is an empty cell; name quotes a field's name
+// if it has to be.
+const CREW = ['lp', 'alp', 'guard', 'vhf'];
+// Which of CREW a field is about (lp-name: the Loco Pilot), or -1 for the train's own.
+const crewOf = f => CREW.indexOf(f.key.split('-')[0]);
+function trainDetailsCsv(quote, name) {
+  const kept = readTrainDetails();
+  const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
+  const cell = f => kept[f.key] ? quote(f.date ? date(kept[f.key]) : kept[f.key]) : '';
+  const train = TRAIN_FIELDS.filter(f => crewOf(f) < 0), crew = CREW.map((who, i) => TRAIN_FIELDS.filter(f => crewOf(f) === i));
+  const half = Math.ceil(train.length / 2), left = train.slice(0, half), right = train.slice(half);
+  const pair = f => f ? [name(f.label), cell(f)] : ['', ''];
+  const third = crew.flatMap(fields => [fields.map(f => name(f.label)), fields.map(cell)]);
+  return Array.from({length: Math.max(half, third.length)}, (_, i) =>
+    [...pair(left[i]), '', ...pair(right[i]), ...(third[i] ? ['', ...third[i]] : [])].join(','));
+}
+
+// Remarks: why the train stopped, one of REMARKS or the guard's own words, chosen from a dropdown. The stop in
+// progress has its dropdown under it on the main screen, and the full-screen clock a Remark button while the train
+// stands; a halt in the log has a button for its remark. A remark for a stop not yet in the log waits (REMARKS_KEY: [time the stop began,
+// remark]) until its halt is written, then goes to it; a halt of several stops gets each stop's.
+const REMARKS = ['Loop ON', 'Starter ON', 'Home Signal ON', 'Gate Signal ON', 'IBH ON', 'ACP', 'Advance Signal ON',
+  'Stopped by unknown reason'];
+const REMARKS_KEY = 'safar-remarks';
+let pendingRemarks = readPendingRemarks();
+let stopRemarkAt = null;   // the stop whose remark is under the stop in progress (the time it began), or null
+let remarkTarget = null;   // what the remark window is open for: {entry} (a halt in the log) or {at} (a stop)
+function readPendingRemarks() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(REMARKS_KEY) || '[]');
+    return Array.isArray(kept) ? kept.filter(r => Array.isArray(r) && Number.isFinite(r[0]) && typeof r[1] === 'string' && r[1]) : [];
+  } catch (e) { return []; }
+}
+function savePendingRemarks() {
+  try { localStorage.setItem(REMARKS_KEY, JSON.stringify(pendingRemarks)); } catch (e) { console.warn('Remarks not saved', e); }
+}
+const cleanRemark = text => String(text || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+// The halt in the log that the train stood at at time t, if it is written yet.
+const haltAt = t => log.find(e => e.type === 'halt' && e.arr <= t && t <= e.dep) || null;
+// The remark of the stop that began at time t: its halt's, or the one waiting for it.
+function remarkAt(t) {
+  const e = haltAt(t);
+  return e ? e.remark || '' : pendingRemarks.find(r => r[0] === t)?.[1] || '';
+}
+// Writes a remark (empty: none) for a halt in the log or the stop that began at a time.
+function setRemark(target, text) {
+  text = cleanRemark(text);
+  const entry = target.entry || haltAt(target.at);
+  if (entry) {
+    if (text) entry.remark = text; else delete entry.remark;
+    saveLog();
+  } else {
+    pendingRemarks = pendingRemarks.filter(r => r[0] !== target.at);
+    if (text) pendingRemarks = pendingRemarks.concat([[target.at, text]]).slice(-50);
+    savePendingRemarks();
+    showClockLog();
+  }
+  showClockRemark();
+}
+// Called as the log is saved: remarks whose halt is now written go to it.
+function attachRemarks() {
+  if (!pendingRemarks.length) return;
+  const before = pendingRemarks.length;
+  pendingRemarks = pendingRemarks.filter(([t, text]) => {
+    const e = haltAt(t);
+    if (e) e.remark = !e.remark ? text : e.remark.split('; ').includes(text) ? e.remark : `${e.remark}; ${text}`;
+    return !e;
+  });
+  if (pendingRemarks.length !== before) savePendingRemarks();
+}
+// Once the journey is stopped every stop is in the log: a remark still waiting belongs to none, and goes.
+function forgetPendingRemarks() {
+  if (!pendingRemarks.length) return;
+  pendingRemarks = [];
+  savePendingRemarks();
+}
+
+// A remark's dropdown (prefix-pick, showing the remark in prefix-now) opens its list (prefix-menu): the remarks, and
+// one's own words, which shows a box for them (prefix-own, prefix-text). The list is part of the page, not the
+// phone's own picker, so in the full-screen clock it is turned with the clock. Remove (prefix-remove) is there while
+// there is a remark.
+const OWN_REMARK = '✎ Write your own';
+function showRemarkMenu(prefix, open) {
+  $(prefix + '-menu').hidden = !open;
+  $(prefix + '-pick').setAttribute?.('aria-expanded', String(open));
+}
+// The dropdown as for a remark: own, it says so and shows the box.
+function markRemark(prefix, text, own) {
+  $(prefix + '-now').textContent = own ? OWN_REMARK : text || 'Choose a remark';
+  for (const option of $(prefix + '-menu').children) {
+    const on = option.textContent === (own ? OWN_REMARK : text);
+    option.className = on ? 'on' : '';
+    option.setAttribute?.('aria-selected', String(on));
+  }
+  $(prefix + '-own').hidden = !own;
+  $(prefix + '-remove').hidden = !text;
+}
+// ... and the box holding it, the list closed.
+function fillRemark(prefix, text) {
+  markRemark(prefix, text, !!text && !REMARKS.includes(text));
+  $(prefix + '-text').value = text;
+  showRemarkMenu(prefix, false);
+}
+// Under the stop in progress on the main screen, and the clock's Remark button: there while the train stands. The
+// box is filled only when another stop comes, so it is never changed under the fingers writing in it.
+function showStopRemark() {
+  const at = liveStop ? liveStop.start : null;
+  $('stop-remark').hidden = at == null;
+  if (at !== stopRemarkAt) {
+    stopRemarkAt = at;
+    if (at != null) fillRemark('stop-remark', remarkAt(at));
+  }
+  showClockRemark();
+}
+function showClockRemark() {
+  const button = $('clock-remark');
+  button.hidden = stopRemarkAt == null;
+  button.textContent = stopRemarkAt != null && remarkAt(stopRemarkAt) ? '✓ Remark' : '✎ Remark';
+}
+// A halt's remark in the log, with a button to write or change it.
+function remarkRow(e) {
+  const row = document.createElement('div'), button = document.createElement('button');
+  row.className = 'log-remark';
+  if (e.remark) {
+    const text = document.createElement('span');
+    text.textContent = `Remark: ${e.remark}`;
+    row.append(text);
+  }
+  button.type = 'button';
+  button.className = 'alt';
+  button.textContent = e.remark ? '✎ Change' : '✎ Add remark';
+  button.onclick = () => openRemarkSheet({entry: e});
+  row.append(button);
+  return row;
+}
+// The remark window, over everything (in the full-screen clock, over the clock and turned with it), for a halt in
+// the log or the stop in progress. A remark chosen from its list, Save or Remove writes the remark and closes it. It
+// closes the clock's sizes bar, as the gear closes the clock's log: a finger on the window must not move the clock's
+// parts under it.
+function openRemarkSheet(target) {
+  const e = target.entry;
+  if (!e && target.at == null) return;
+  if (clockEditing) { clockEditing = false; fitClock(); }
+  remarkTarget = target;
+  $('remark-for').textContent = e ? `${entryText(e).title} · ${fmt(e.arr)}–${fmt(e.dep)}`
+    : `Stopped now: ${liveStop?.where || ''}`;
+  fillRemark('remark', e ? e.remark || '' : remarkAt(target.at));
+  $('remark-sheet').hidden = false;
+}
+function closeRemarkSheet() {
+  $('remark-sheet').hidden = true;
+  remarkTarget = null;
+}
+
+for (const prefix of ['stop-remark', 'remark']) {
+  const write = text => {
+    if (prefix === 'remark') {
+      if (remarkTarget) setRemark(remarkTarget, text);
+      closeRemarkSheet();
+      // The stop in progress may be what it was for: its dropdown on the main screen shows it too.
+      if (stopRemarkAt != null) fillRemark('stop-remark', remarkAt(stopRemarkAt));
+    } else if (stopRemarkAt != null) {
+      setRemark({at: stopRemarkAt}, text);
+      fillRemark(prefix, cleanRemark(text));
+    }
+  };
+  // One's own words: the box, holding the remark there is to change or add to, ready to write in.
+  const writeOwn = () => {
+    const box = $(prefix + '-text');
+    markRemark(prefix, cleanRemark(box.value), true);
+    showRemarkMenu(prefix, false);
+    box.focus?.();
+    box.select?.();
+  };
+  for (const text of REMARKS.concat(OWN_REMARK)) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.textContent = text;
+    option.setAttribute?.('role', 'option');
+    option.onclick = () => text === OWN_REMARK ? writeOwn() : write(text);
+    $(prefix + '-menu').append(option);
+  }
+  $(prefix + '-pick').onclick = () => showRemarkMenu(prefix, $(prefix + '-menu').hidden);
+  $(prefix + '-save').onclick = () => write($(prefix + '-text').value);
+  $(prefix + '-remove').onclick = () => write('');
+}
+// The train may move on while the guard is still writing: under the stop in progress each change is kept at once.
+$('stop-remark-text').oninput = () => {
+  if (stopRemarkAt == null) return;
+  const text = cleanRemark($('stop-remark-text').value);
+  setRemark({at: stopRemarkAt}, text);
+  markRemark('stop-remark', text, true);
+};
+$('remark-close').onclick = closeRemarkSheet;
+// A tap on the dark round the window closes it too.
+$('remark-sheet').onclick = event => { if (event.target === $('remark-sheet')) closeRemarkSheet(); };
+$('clock-remark').onclick = () => { if (liveStop) openRemarkSheet({at: liveStop.start}); };
+$('remark-sheet').hidden = true;
+$('stop-remark').hidden = true;
+$('clock-remark').hidden = true;
+
+for (const {key} of TRAIN_FIELDS) $('td-' + key).oninput = () => saveTrainDetails();
+$('td-save').onclick = () => saveTrainDetails(true);
+$('td-clear').onclick = emptyTrainDetails;
+showTrainDetails();

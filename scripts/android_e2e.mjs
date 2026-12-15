@@ -677,6 +677,29 @@ async function main() {
     check(/ is back where it was\.$/.test(hereUndone.said) && hereUndone.kept === '{}', 'Undo puts the station back', JSON.stringify(hereUndone));
   }
 
+  // ---- A remark while the train stands: the dropdown under the stop opens its list (made in the page, so a tap on it
+  // is checked here as a finger's), and a remark chosen from it is kept, to go to the stop's halt once that is
+  // written; the CSV is checked for it at the end.
+  let remarkShown = false, remarkChosen = null;
+  for (let i = 0; i < 15 && !remarkShown; i++) {
+    remarkShown = await page.run(`return !document.getElementById('stop-remark').hidden;`);
+    if (!remarkShown) await sleep(2000);
+  }
+  check(remarkShown, 'standing, the stop has its remark dropdown');
+  if (remarkShown) {
+    await page.run(`document.getElementById('stop-remark').scrollIntoView({block: 'start'});`);
+    await sleep(300);
+    await tap(page, '#stop-remark-pick');
+    const listOpen = await page.run(`return !document.getElementById('stop-remark-menu').hidden;`);
+    shot('remark-list');
+    await tap(page, '#stop-remark-menu button:nth-child(3)');
+    remarkChosen = {listOpen, ...await page.run(`return {shown: document.getElementById('stop-remark-now').textContent,
+      closed: document.getElementById('stop-remark-menu').hidden, kept: remarkAt(stopRemarkAt)};`)};
+    check(remarkChosen.listOpen && remarkChosen.shown === 'Home Signal ON' && remarkChosen.closed && remarkChosen.kept === 'Home Signal ON',
+      'the remark dropdown opens its list and keeps the remark chosen', JSON.stringify(remarkChosen));
+    shot('remark-chosen');
+  }
+
   // ---- The page's own process (the WebView's renderer) ends during the journey with the screen off, as Android
   // may end it then. The app must go on: the screen is made again, its page takes the journey up again, the fixes
   // of the time between reach it from the native list, and the old page's location watcher does not linger.
@@ -747,8 +770,29 @@ async function main() {
   }
   const csvNote = await page.run(`return document.getElementById('csv-status').textContent;`);
   check(csvFiles.length === 1, "CSV download saves the log in the phone's Download folder", csvFiles.join(', ') || 'nothing there');
-  const csvHead = csvFiles.length ? quiet(() => shell(`head -n 2 /sdcard/Download/${csvFiles[0]}`)) : '';
-  check(csvHead.startsWith('station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'), 'the saved CSV holds the journey log, with its speeds', csvHead.split('\n')[1] || csvHead);
+  // The train details first (nothing filled in yet: their names, with empty cells), in three tables side by side: the
+  // train's in two, ten rows, and the crew's in the third, a line of names and one of empty cells for the Loco Pilot,
+  // the Assistant Loco Pilot, the Previous Guard and the radio in turn; an empty line; then the log, a line of its
+  // column names and a row for each entry. The halt where the train stood has the remark chosen from the dropdown.
+  const csvLines = csvFiles.length ? quiet(() => shell(`cat /sdcard/Download/${csvFiles[0]}`)).replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
+  const logAt = csvLines.indexOf('Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark');
+  const csvTop = logAt < 0 ? csvLines : csvLines.slice(0, logAt), csvRows = logAt < 0 ? [] : csvLines.slice(logAt + 1);
+  const emptyDetails = [
+    'Date,,,Commodity,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
+    'Train No,,,Ex,,,,,,',
+    'Engine No,,,Tonnage (T),,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
+    'Loco Shed,,,BP percentage,,,,,,',
+    'Loco Due,,,BMBS,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
+    'OPRS/BPC No,,,BP Type,,,,,',
+    'BPC Issued From,,,Speed,,,VHF',
+    'Issue Date,,,GDR,,,',
+    'Validity,,,Last Vehicle,',
+    'Load,,,Sign ON,', ''];
+  check(JSON.stringify(csvTop) === JSON.stringify(emptyDetails) && csvRows.length > 0,
+    'the saved CSV has the train details at its top (three tables side by side), then the journey log',
+    csvRows[0] || csvLines.slice(0, 12).join(' / '));
+  if (remarkChosen) check(csvRows.some(row => /,halt,/.test(row) && row.endsWith(',"Home Signal ON"')), 'the remark chosen is in the CSV, with its halt',
+    csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);
   shot('csv-saved');
   page.close();
@@ -879,6 +923,17 @@ async function main() {
   check(profileKept.said === 'Saved on this phone.' && JSON.parse(profileKept.kept || '{}').mobile === '9876543210', 'the profile is kept on the phone',
     JSON.stringify(profileKept));
   await tap(page, '#back-profile');
+  await sleep(500);
+  // Train details: a box is kept on the phone as it is filled in.
+  await openFromMenu('train');
+  await page.run(`const box = document.getElementById('td-trainno'); box.value = 'E2E 123'; box.dispatchEvent(new Event('input'));`);
+  await sleep(400);
+  const trainKept = await page.run(`return {said: document.getElementById('td-status').textContent, kept: localStorage.getItem('safar-train-details'),
+    page: !document.getElementById('page-train').hidden};`);
+  check(trainKept.page && trainKept.said === 'Saved on this phone.' && JSON.parse(trainKept.kept || '{}').trainno === 'E2E 123',
+    'Train details are kept on the phone', JSON.stringify(trainKept));
+  shot('train-details');
+  await tap(page, '#back-train');
   await sleep(500);
   // Station locations: a station moved by a pasted location, listed as changed, and put back at the list's location.
   await openFromMenu('places');
