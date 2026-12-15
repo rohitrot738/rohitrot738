@@ -63,8 +63,9 @@
 <div id="remark-sheet" role="dialog" aria-label="Remark" hidden><div class="sheet">
   <b id="remark-for"></b>
   <div class="small">Remark: why the train stopped</div>
-  <div class="remark-choices" id="remark-choices"></div>
-  <div class="remark-own"><input id="remark-text" autocomplete="off" placeholder="Or write your own"><button id="remark-save" type="button">Save</button></div>
+  <div class="remark-pick"><button id="remark-pick" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="remark-now">Choose a remark</span><span aria-hidden="true">▾</span></button>
+  <div class="remark-menu" id="remark-menu" role="listbox" aria-label="Remark" hidden></div></div>
+  <div class="remark-own" id="remark-own" hidden><input id="remark-text" autocomplete="off" placeholder="Write the remark"><button id="remark-save" type="button">Save</button></div>
   <button id="remark-remove" class="alt" type="button" hidden>Remove remark</button><button id="remark-close" class="alt" type="button">Close</button>
 </div></div></div>
 <details class="card" id="route-details" hidden><summary>Stations on the route: choose which to log</summary>
@@ -99,8 +100,9 @@
 <div class="card stop" id="live-stop" hidden></div>
 <div class="card stop" id="stop-remark" hidden>
   <b>Remark</b> <span class="small">why the train stopped</span>
-  <div class="remark-choices" id="stop-remark-choices"></div>
-  <div class="remark-own"><input id="stop-remark-text" autocomplete="off" placeholder="Or write your own"><button id="stop-remark-save" type="button">Save</button></div>
+  <div class="remark-pick"><button id="stop-remark-pick" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="stop-remark-now">Choose a remark</span><span aria-hidden="true">▾</span></button>
+  <div class="remark-menu" id="stop-remark-menu" role="listbox" aria-label="Remark" hidden></div></div>
+  <div class="remark-own" id="stop-remark-own" hidden><input id="stop-remark-text" autocomplete="off" placeholder="Write the remark"><button id="stop-remark-save" type="button">Save</button></div>
   <button id="stop-remark-remove" class="alt" type="button" hidden>Remove remark</button>
 </div>
 <div class="card small" id="here-row" hidden><button id="here-button" type="button"></button> <button id="here-undo" class="alt" type="button" hidden>Undo</button> <span id="here-status"></span></div>
@@ -108,7 +110,7 @@
 </section>
 <section class="page" id="page-train" hidden>
 <div class="page-bar"><button id="back-train" class="alt" type="button">← Back</button><b>Train details</b></div>
-<div class="card small">Filled in once for each train. Kept on this phone only; "CSV download" puts them at the top of the CSV.</div>
+<div class="card small">Filled in once for each train. Kept on this phone only; in "CSV download" their names are in the header line and what you fill in is in every row.</div>
 <div class="card form-grid">
   <label for="td-date">Date</label><input id="td-date" type="date">
   <label for="td-trainno">Train No</label><input id="td-trainno" autocomplete="off" autocapitalize="characters">
@@ -293,7 +295,7 @@
     <li>Your location. From Start to Stop the app reads the phone's location (GPS or network) to find the stations, halts and passes and the speed, with the screen off too, while a notification shows that a journey is being logged. The last positions of a journey going on are kept until it stops, so that it carries on if Android closes the app.</li>
     <li>The journey log (stations, times, speeds, the place of a stop between stations, and your remarks on stops), the train details you fill in (which can name the crew, with their IDs and CUG numbers), the speed record, your own stations and routes, the station locations you changed, your profile (name, mobile number, email) and your settings.</li>
   </ul>
-  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file (with the train details at its top) go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
+  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file (with the train details in every row) go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
 </div>
 <div class="card">
   <b>If you sign in with Google</b>

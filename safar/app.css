@@ -34,12 +34,21 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .form-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 10px;align-items:center}
 .form-grid label{overflow-wrap:anywhere}
 .form-grid .head{grid-column:1/-1;margin:10px 0 2px}.form-grid .head:first-child{margin-top:0}
-/* Remarks: the choices as buttons that wrap, the one in use marked, and a box for one's own words beside Save; in
-   the log, a halt's remark beside its button. The remark window lies over everything, the full-screen clock too. */
-.remark-choices{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.remark-choices button{margin:0;padding:8px 10px;font-size:15px;background:var(--raised);color:var(--on-alt)}
-.remark-choices button.on{background:var(--accent);color:var(--on-accent)}
+/* Remarks: a dropdown showing the remark in use, its list opening under it, the one in use marked (in the full-screen
+   clock, which is on its side, three to a row, so that the list fits without scrolling); the box for one's own words
+   beside Save; in the log, a halt's remark beside its button. The remark window lies over everything, the
+   full-screen clock too. */
+.remark-pick{margin:8px 0}
+.remark-pick>button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin:0;text-align:left;
+  background:var(--raised);color:var(--on-alt);border:1px solid var(--muted)}
+.remark-menu{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;margin-top:4px;padding:4px;
+  border:1px solid var(--muted);border-radius:8px;background:var(--bg)}
+body.clockmode .remark-menu{grid-template-columns:repeat(3,minmax(0,1fr))}
+.remark-menu[hidden]{display:none}
+.remark-menu button{margin:0;padding:10px 12px;text-align:left;font-size:16px;background:var(--raised);color:var(--on-alt)}
+.remark-menu button.on{background:var(--accent);color:var(--on-accent)}
 .remark-own{display:flex;gap:6px;align-items:center}
+.remark-own[hidden]{display:none}
 .remark-own input{flex:1;min-width:0;margin:4px 0}
 .remark-own button{flex:none;margin:4px 0}
 .log-remark{display:flex;align-items:center;gap:8px;margin-top:4px}

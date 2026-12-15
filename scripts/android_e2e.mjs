@@ -677,6 +677,29 @@ async function main() {
     check(/ is back where it was\.$/.test(hereUndone.said) && hereUndone.kept === '{}', 'Undo puts the station back', JSON.stringify(hereUndone));
   }
 
+  // ---- A remark while the train stands: the dropdown under the stop opens its list (made in the page, so a tap on it
+  // is checked here as a finger's), and a remark chosen from it is kept, to go to the stop's halt once that is
+  // written; the CSV is checked for it at the end.
+  let remarkShown = false, remarkChosen = null;
+  for (let i = 0; i < 15 && !remarkShown; i++) {
+    remarkShown = await page.run(`return !document.getElementById('stop-remark').hidden;`);
+    if (!remarkShown) await sleep(2000);
+  }
+  check(remarkShown, 'standing, the stop has its remark dropdown');
+  if (remarkShown) {
+    await page.run(`document.getElementById('stop-remark').scrollIntoView({block: 'start'});`);
+    await sleep(300);
+    await tap(page, '#stop-remark-pick');
+    const listOpen = await page.run(`return !document.getElementById('stop-remark-menu').hidden;`);
+    shot('remark-list');
+    await tap(page, '#stop-remark-menu button:nth-child(3)');
+    remarkChosen = {listOpen, ...await page.run(`return {shown: document.getElementById('stop-remark-now').textContent,
+      closed: document.getElementById('stop-remark-menu').hidden, kept: remarkAt(stopRemarkAt)};`)};
+    check(remarkChosen.listOpen && remarkChosen.shown === 'Home Signal ON' && remarkChosen.closed && remarkChosen.kept === 'Home Signal ON',
+      'the remark dropdown opens its list and keeps the remark chosen', JSON.stringify(remarkChosen));
+    shot('remark-chosen');
+  }
+
   // ---- The page's own process (the WebView's renderer) ends during the journey with the screen off, as Android
   // may end it then. The app must go on: the screen is made again, its page takes the journey up again, the fixes
   // of the time between reach it from the native list, and the old page's location watcher does not linger.
@@ -747,8 +770,15 @@ async function main() {
   }
   const csvNote = await page.run(`return document.getElementById('csv-status').textContent;`);
   check(csvFiles.length === 1, "CSV download saves the log in the phone's Download folder", csvFiles.join(', ') || 'nothing there');
-  const csvHead = csvFiles.length ? quiet(() => shell(`head -n 2 /sdcard/Download/${csvFiles[0]}`)) : '';
-  check(csvHead.startsWith('station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'), 'the saved CSV holds the journey log, with its speeds', csvHead.split('\n')[1] || csvHead);
+  // One header line, the train details' names first (none filled in yet: each row begins with 31 empty cells), then
+  // the log's columns; the halt where the train stood has the remark chosen from the dropdown.
+  const csvLines = csvFiles.length ? quiet(() => shell(`cat /sdcard/Download/${csvFiles[0]}`)).replace(/\r/g, '').split('\n').filter(Boolean) : [];
+  const [csvHead = '', ...csvRows] = csvLines;
+  check(csvHead.startsWith('Date,Train No,Engine No,') && csvHead.endsWith(',VHF,Station,Station Code,Halt/Pass,Arrival,Departure,'
+    + 'Passing speed (km/h),Top speed on the way (km/h),Remark') && csvRows.length > 0 && csvRows.every(row => row.startsWith(','.repeat(31))),
+    'the saved CSV holds the journey log, the train details first in its header line', csvRows[0] || csvHead);
+  if (remarkChosen) check(csvRows.some(row => /,halt,/.test(row) && row.endsWith(',"Home Signal ON"')), 'the remark chosen is in the CSV, with its halt',
+    csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);
   shot('csv-saved');
   page.close();

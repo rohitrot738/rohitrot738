@@ -1,7 +1,8 @@
 // Train details: what a guard notes down for each train (the date, the train, its engine and brake power
 // certificate, its load and brakes, and the crew), filled in on the Train details page and kept on this phone only.
-// The CSV download puts them at its top. Each field: its key (its box is td-<key>), its name in the CSV, and whether
-// it is a date (kept as 2026-12-12, as a date box gives it, and written in the CSV as 12/12/2026).
+// In the CSV download their names begin the header line, and what was filled in begins every row. Each field: its
+// key (its box is td-<key>), its name in the CSV, and whether it is a date (kept as 2026-12-12, as a date box gives
+// it, and written in the CSV as 12/12/2026).
 const TRAIN_DETAILS_KEY = 'safar-train-details';
 const TRAIN_FIELDS = [
   ['date', 'Date', true], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'],
@@ -55,18 +56,18 @@ function emptyTrainDetails() {
   showTrainDetails();
   $('td-status').textContent = 'Emptied: fill in the next train.';
 }
-// The train details at the top of the CSV, a line each (its name, then what was filled in), and an empty line after
-// them; nothing when no field is filled.
+// The train details in the CSV: their names (head), for the header line, and what was filled in (cells), for the
+// start of every row; a field not filled in is an empty cell.
 function trainDetailsCsv(quote) {
   const kept = readTrainDetails();
-  if (!Object.keys(kept).length) return [];
-  const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
-  return TRAIN_FIELDS.map(f => `${quote(f.label)},${quote(f.date ? date(kept[f.key]) : kept[f.key])}`).concat('');
+  const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
+  return {head: TRAIN_FIELDS.map(f => f.label),
+    cells: TRAIN_FIELDS.map(f => kept[f.key] ? quote(f.date ? date(kept[f.key]) : kept[f.key]) : '')};
 }
 
-// Remarks: why the train stopped, one of REMARKS or the guard's own words. The stop in progress has its choices
-// under it on the main screen, and the full-screen clock a Remark button while the train stands; a halt in the log
-// has a button for its remark. A remark for a stop not yet in the log waits (REMARKS_KEY: [time the stop began,
+// Remarks: why the train stopped, one of REMARKS or the guard's own words, chosen from a dropdown. The stop in
+// progress has its dropdown under it on the main screen, and the full-screen clock a Remark button while the train
+// stands; a halt in the log has a button for its remark. A remark for a stop not yet in the log waits (REMARKS_KEY: [time the stop began,
 // remark]) until its halt is written, then goes to it; a halt of several stops gets each stop's.
 const REMARKS = ['Loop ON', 'Starter ON', 'Home Signal ON', 'Gate Signal ON', 'IBH ON', 'ACP', 'Advance Signal ON',
   'Stopped by unknown reason'];
@@ -124,15 +125,31 @@ function forgetPendingRemarks() {
   savePendingRemarks();
 }
 
-// The choices (prefix-choices), the box for one's own words (prefix-text) and Remove (prefix-remove) as for a remark:
-// its choice marked, and the box showing it.
-function markRemark(prefix, text) {
-  for (const button of $(prefix + '-choices').children) button.className = button.textContent === text ? 'on' : '';
+// A remark's dropdown (prefix-pick, showing the remark in prefix-now) opens its list (prefix-menu): the remarks, and
+// one's own words, which shows a box for them (prefix-own, prefix-text). The list is part of the page, not the
+// phone's own picker, so in the full-screen clock it is turned with the clock. Remove (prefix-remove) is there while
+// there is a remark.
+const OWN_REMARK = '✎ Write your own';
+function showRemarkMenu(prefix, open) {
+  $(prefix + '-menu').hidden = !open;
+  $(prefix + '-pick').setAttribute?.('aria-expanded', String(open));
+}
+// The dropdown as for a remark: own, it says so and shows the box.
+function markRemark(prefix, text, own) {
+  $(prefix + '-now').textContent = own ? OWN_REMARK : text || 'Choose a remark';
+  for (const option of $(prefix + '-menu').children) {
+    const on = option.textContent === (own ? OWN_REMARK : text);
+    option.className = on ? 'on' : '';
+    option.setAttribute?.('aria-selected', String(on));
+  }
+  $(prefix + '-own').hidden = !own;
   $(prefix + '-remove').hidden = !text;
 }
+// ... and the box holding it, the list closed.
 function fillRemark(prefix, text) {
-  markRemark(prefix, text);
+  markRemark(prefix, text, !!text && !REMARKS.includes(text));
   $(prefix + '-text').value = text;
+  showRemarkMenu(prefix, false);
 }
 // Under the stop in progress on the main screen, and the clock's Remark button: there while the train stands. The
 // box is filled only when another stop comes, so it is never changed under the fingers writing in it.
@@ -167,8 +184,9 @@ function remarkRow(e) {
   return row;
 }
 // The remark window, over everything (in the full-screen clock, over the clock and turned with it), for a halt in
-// the log or the stop in progress. A choice, Save or Remove writes the remark and closes it. It closes the clock's
-// sizes bar, as the gear closes the clock's log: a finger on the window must not move the clock's parts under it.
+// the log or the stop in progress. A remark chosen from its list, Save or Remove writes the remark and closes it. It
+// closes the clock's sizes bar, as the gear closes the clock's log: a finger on the window must not move the clock's
+// parts under it.
 function openRemarkSheet(target) {
   const e = target.entry;
   if (!e && target.at == null) return;
@@ -189,20 +207,30 @@ for (const prefix of ['stop-remark', 'remark']) {
     if (prefix === 'remark') {
       if (remarkTarget) setRemark(remarkTarget, text);
       closeRemarkSheet();
-      // The stop in progress may be what it was for: its choices on the main screen show it too.
+      // The stop in progress may be what it was for: its dropdown on the main screen shows it too.
       if (stopRemarkAt != null) fillRemark('stop-remark', remarkAt(stopRemarkAt));
     } else if (stopRemarkAt != null) {
       setRemark({at: stopRemarkAt}, text);
       fillRemark(prefix, cleanRemark(text));
     }
   };
-  for (const text of REMARKS) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = text;
-    button.onclick = () => write(text);
-    $(prefix + '-choices').append(button);
+  // One's own words: the box, holding the remark there is to change or add to, ready to write in.
+  const writeOwn = () => {
+    const box = $(prefix + '-text');
+    markRemark(prefix, cleanRemark(box.value), true);
+    showRemarkMenu(prefix, false);
+    box.focus?.();
+    box.select?.();
+  };
+  for (const text of REMARKS.concat(OWN_REMARK)) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.textContent = text;
+    option.setAttribute?.('role', 'option');
+    option.onclick = () => text === OWN_REMARK ? writeOwn() : write(text);
+    $(prefix + '-menu').append(option);
   }
+  $(prefix + '-pick').onclick = () => showRemarkMenu(prefix, $(prefix + '-menu').hidden);
   $(prefix + '-save').onclick = () => write($(prefix + '-text').value);
   $(prefix + '-remove').onclick = () => write('');
 }
@@ -211,7 +239,7 @@ $('stop-remark-text').oninput = () => {
   if (stopRemarkAt == null) return;
   const text = cleanRemark($('stop-remark-text').value);
   setRemark({at: stopRemarkAt}, text);
-  markRemark('stop-remark', text);
+  markRemark('stop-remark', text, true);
 };
 $('remark-close').onclick = closeRemarkSheet;
 // A tap on the dark round the window closes it too.
