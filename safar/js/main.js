@@ -97,23 +97,22 @@ function csvTime(t) {
   const d = new Date(t), two = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
-// One header line, then a row for each entry of the log. Each row begins with the train details (the same in every
-// row, so that each says which train it was); with the log empty, one row has the train details alone. A station is
-// named with its code (none for a stop on the way); where its data came from is not written.
+// The train details first, once: a line of their names and a line of what was filled in (empty cells for fields not
+// filled in). Then an empty line, and the journey log: a line of its column names, then a row for each entry. A station
+// is named with its code (none for a stop on the way); where its data came from is not written.
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
+  const names = list => list.map(name => /[",\n]/.test(name) ? quote(name) : name).join(',');
   const train = trainDetailsCsv(quote), before = entriesBefore();
   // Passing speed: the speed a station was passed at; top speed: the highest speed on the way to the entry from the
   // one before; remark: why the train stopped there.
-  const rows = log.map(e => train.cells.concat(quote(englishName(e.name)), quote(stationCode(e)), ...(e.type === 'halt'
+  const rows = log.map(e => [quote(englishName(e.name)), quote(stationCode(e)), ...(e.type === 'halt'
     ? ['halt', csvTime(e.arr), csvTime(e.dep), '']
     : ['pass', csvTime(e.t), '', Number.isFinite(e.kmh) ? e.kmh : '']),
-    topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? quote(e.remark) : ''));
-  if (!rows.length && train.cells.some(Boolean)) rows.push(train.cells.concat(CSV_LOG_HEAD.map(() => '')));
-  return [train.head.concat(CSV_LOG_HEAD).map(name => /[",\n]/.test(name) ? quote(name) : name)].concat(rows)
-    .map(row => row.join(',')).join('\n');
+    topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? quote(e.remark) : ''].join(','));
+  return [names(train.head), train.cells.join(','), '', names(CSV_LOG_HEAD), ...rows].join('\n');
 }
 function csvName(now = new Date()) {
   const two = n => String(n).padStart(2, '0');

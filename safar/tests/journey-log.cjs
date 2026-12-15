@@ -119,13 +119,14 @@ module.exports = async () => {
   assert.equal(savedFiles.length, 1);
   assert.match(savedFiles[0].name, /^train-log-\d{4}-\d{2}-\d{2}-\d{4}\.csv$/);
   assert.equal(savedFiles[0].mimeType, 'text/csv');
-  // Each row begins with the train details (none filled in here: 31 empty cells); where a station's data came from
-  // is not written.
-  const [csvHead, ...csvRows] = savedFiles[0].text.split('\n');
-  assert.ok(csvHead.startsWith('Date,Train No,Engine No,') && csvHead.endsWith(',VHF,Station,Station Code,Halt/Pass,Arrival,Departure,'
-    + 'Passing speed (km/h),Top speed on the way (km/h),Remark'), csvHead);
-  assert.deepEqual(csvRows, [`${','.repeat(31)}"Native Station","NAT",pass,2026-11-13 10:30:00,,,,`,
-    `${','.repeat(31)}"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""`]);
+  // The train details come first (their names, then a line of empty cells: none filled in here) and an empty line;
+  // then the log, where a station's data came from is not written.
+  const [trainHead, trainValues, gap, ...csvRows] = savedFiles[0].text.split('\n');
+  assert.ok(trainHead.startsWith('Date,Train No,Engine No,') && trainHead.endsWith(',LP CUG,ALP CUG,VHF'), trainHead);
+  assert.deepEqual([trainValues, gap], [','.repeat(30), '']);
+  assert.deepEqual(csvRows, ['Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark',
+    '"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
+    '"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""']);
   assert.equal(csvApp.elements['csv-status'].hidden, false);
   assert.equal(csvApp.elements['csv-status'].textContent, `Saved to Download: ${savedFiles[0].name}`);
   // Older Android: the share menu, to send it on or keep it.
@@ -176,7 +177,7 @@ module.exports = async () => {
   const speedyFiles = [];
   speedy.context.window.Capacitor = nativeFiles(options => { speedyFiles.push(options); return {saved: true, name: options.name}; });
   await speedy.elements.csv.onclick();
-  assert.equal(speedyFiles[0].text.split('\n')[1], `${','.repeat(31)}"Test Station","TST",pass,1970-01-01 05:31:58,,72,63,`);
+  assert.equal(speedyFiles[0].text.split('\n')[4], '"Test Station","TST",pass,1970-01-01 05:31:58,,72,63,');
   // A record and a log kept from before: the top speed (as 10-second averages) and the average while running, in
   // one line; opened, a graph of the journey's speed with the stations on it, when and between which stations the
   // top speed was, and how long the train ran and stood. Here: 5 min standing, 30 min at 100 km/h, 1 min at 120,

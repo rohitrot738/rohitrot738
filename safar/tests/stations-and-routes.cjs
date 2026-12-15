@@ -418,7 +418,7 @@ module.exports = async () => {
   fastPast.elements['clock-full'].onclick();
   fastPast.elements['clock-log'].onclick();
   assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['60', '29']);
-  const csvRows = fastPast.context.logCsv().split('\n'), topColumn = csvRows[0].split(',').indexOf('Top speed on the way (km/h)');
+  const csvRows = fastPast.context.logCsv().split('\n').slice(3), topColumn = csvRows[0].split(',').indexOf('Top speed on the way (km/h)');
   assert.deepEqual(csvRows.slice(1).map(row => row.split(',')[topColumn]), ['29', '60']);
 
   // ---- A fix without a speed of its own (from Wi-Fi or mobile towers, or a phone that gives none): its speed is worked

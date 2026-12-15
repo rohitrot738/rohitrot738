@@ -1,6 +1,6 @@
-// Train details (the guard's form: the train, its brake power certificate, load and brakes, and the crew), their names
-// in the CSV's header line and their values in each row; and remarks, why the train stopped, chosen from a dropdown,
-// for the stop in progress and for each halt in the log.
+// Train details (the guard's form: the train, its brake power certificate, load and brakes, and the crew), at the top
+// of the CSV; and remarks, why the train stopped, chosen from a dropdown, for the stop in progress and for each halt
+// in the log.
 const {assert, html, setup, lineText, clockTime, fix, flush, stationFetcher, glide} = require('./helpers.cjs');
 
 // The form's fields in the order of the paper form, each by its box (td-<key>) and its name in the CSV.
@@ -75,10 +75,10 @@ module.exports = async () => {
   assert.deepEqual([app.store.has('safar-train-details'), boxesOf(app), el('td-status').textContent],
     [false, emptyForm, 'Emptied: fill in the next train.']);
 
-  // ---- The CSV: one header line, the train details' names first (in the form's order), then the log's columns; each
-  // row begins with the train details (a date as 12/12/2026; one not filled in, an empty cell), then the entry. A
-  // station is named with its code, and where its data came from is not written. With the log empty, one row has the
-  // train details alone; with nothing filled in either, there is the header line alone.
+  // ---- The CSV: the train details first, once: a line of their names in the form's order, and a line of what was
+  // filled in (a date as 12/12/2026; one not filled in, an empty cell). Then an empty line, and the log: a line of its
+  // column names, and a row for each entry. A station is named with its code, and where its data came from is not
+  // written. With nothing filled in, the line of names and a line of empty cells; with the log empty, its names alone.
   const trip = [
     {name: 'Native Station', id: 'NAT', source: 'DataMeet + project fallback', near: 40, type: 'pass', t: Date.UTC(2026, 10, 13, 5, 0)},
     {name: 'Halt', id: 'HLT', source: 'OpenStreetMap', near: 60, type: 'halt', arr: Date.UTC(2026, 10, 13, 5, 10), dep: Date.UTC(2026, 10, 13, 5, 12), remark: 'ACP'}];
@@ -87,17 +87,17 @@ module.exports = async () => {
   const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
     [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
   const value = key => ({date: '12/12/2026', issued: '06/12/2026', 'lp-name': 'Ramesh ""Babu"" Kumar'})[key] ?? someDetails[key];
-  const head = FIELDS.map(([, label]) => label).concat('Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
-    'Top speed on the way (km/h)', 'Remark').join(',');
-  assert.equal(head.split(',').length, 39);
+  const trainHead = FIELDS.map(([, label]) => label).join(',');
+  const logHead = 'Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark';
   const details = FIELDS.map(([key]) => value(key) ? `"${value(key)}"` : '').join(','), noDetails = ','.repeat(30);
   const entries = ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
-  assert.deepEqual(withDetails.context.logCsv().split('\n'), [head, ...entries.map(entry => `${details},${entry}`)]);
+  assert.deepEqual(withDetails.context.logCsv().split('\n'), [trainHead, details, '', logHead, ...entries]);
+  assert.equal(trainHead.split(',').length, 31);
   const without = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify(trip)]]);
-  assert.deepEqual(without.context.logCsv().split('\n'), [head, ...entries.map(entry => `${noDetails},${entry}`)]);
+  assert.deepEqual(without.context.logCsv().split('\n'), [trainHead, noDetails, '', logHead, ...entries]);
   const detailsOnly = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify(someDetails)]]);
-  assert.deepEqual(detailsOnly.context.logCsv().split('\n'), [head, `${details},,,,,,,,`]);
-  assert.deepEqual(setup(stationFetcher([['NAT', 'Native Station', 28, 77]])).context.logCsv(), head);
+  assert.deepEqual(detailsOnly.context.logCsv().split('\n'), [trainHead, details, '', logHead]);
+  assert.deepEqual(setup(stationFetcher([['NAT', 'Native Station', 28, 77]])).context.logCsv().split('\n'), [trainHead, noDetails, '', logHead]);
   // The station's code: an OpenStreetMap station's own when it has one, never the app's names for its stations
   // (OSM:..., MY:...); a stop on the way has none.
   const codes = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify([
@@ -105,7 +105,7 @@ module.exports = async () => {
     {name: 'Wagah', id: 'OSM:99902837', source: 'OpenStreetMap', type: 'pass', t: 2000},
     {name: 'My Halt', id: 'MY:abc', source: 'Added by you', type: 'pass', t: 3000},
     {name: 'On the way', id: '', source: 'GPS', type: 'halt', arr: 4000, dep: 5000}])]]);
-  assert.deepEqual(codes.context.logCsv().split('\n').slice(1).map(row => row.split(',').slice(31, 34)),
+  assert.deepEqual(codes.context.logCsv().split('\n').slice(4).map(row => row.split(',').slice(0, 3)),
     [['"Ranjangaon Road"', '"RNJD"', 'pass'], ['"Wagah"', '""', 'pass'], ['"My Halt"', '""', 'pass'], ['"On the way"', '""', 'halt']]);
   assert.doesNotMatch(codes.context.logCsv(), /OpenStreetMap|Added by you|GPS|OSM:|MY:/);
 
@@ -214,7 +214,7 @@ module.exports = async () => {
   remarkOf().children[0].onclick();
   h['remark-pick'].onclick();
   h['remark-menu'].children[7].onclick();
-  assert.equal(halt.context.logCsv().split('\n')[1].split(',').pop(), '"Stopped by unknown reason"');
+  assert.equal(halt.context.logCsv().split('\n')[4].split(',').pop(), '"Stopped by unknown reason"');
   // A station passed has no remark.
   const passed = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['trainlog', JSON.stringify(trip.slice(0, 1))]]);
   assert.equal(passed.elements.log.children[0].children.length, 2);

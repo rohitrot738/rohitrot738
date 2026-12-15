@@ -1,8 +1,8 @@
 // Train details: what a guard notes down for each train (the date, the train, its engine and brake power
 // certificate, its load and brakes, and the crew), filled in on the Train details page and kept on this phone only.
-// In the CSV download their names begin the header line, and what was filled in begins every row. Each field: its
-// key (its box is td-<key>), its name in the CSV, and whether it is a date (kept as 2026-12-12, as a date box gives
-// it, and written in the CSV as 12/12/2026).
+// The CSV download starts with them: a line of their names, and under it what was filled in. Each field: its key (its
+// box is td-<key>), its name in the CSV, and whether it is a date (kept as 2026-12-12, as a date box gives it, and
+// written in the CSV as 12/12/2026).
 const TRAIN_DETAILS_KEY = 'safar-train-details';
 const TRAIN_FIELDS = [
   ['date', 'Date', true], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'],
@@ -56,8 +56,8 @@ function emptyTrainDetails() {
   showTrainDetails();
   $('td-status').textContent = 'Emptied: fill in the next train.';
 }
-// The train details in the CSV: their names (head), for the header line, and what was filled in (cells), for the
-// start of every row; a field not filled in is an empty cell.
+// The train details in the CSV: their names (head), for its first line, and what was filled in (cells), for the line
+// under it; a field not filled in is an empty cell.
 function trainDetailsCsv(quote) {
   const kept = readTrainDetails();
   const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };

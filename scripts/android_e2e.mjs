@@ -770,13 +770,14 @@ async function main() {
   }
   const csvNote = await page.run(`return document.getElementById('csv-status').textContent;`);
   check(csvFiles.length === 1, "CSV download saves the log in the phone's Download folder", csvFiles.join(', ') || 'nothing there');
-  // One header line, the train details' names first (none filled in yet: each row begins with 31 empty cells), then
-  // the log's columns; the halt where the train stood has the remark chosen from the dropdown.
-  const csvLines = csvFiles.length ? quiet(() => shell(`cat /sdcard/Download/${csvFiles[0]}`)).replace(/\r/g, '').split('\n').filter(Boolean) : [];
-  const [csvHead = '', ...csvRows] = csvLines;
-  check(csvHead.startsWith('Date,Train No,Engine No,') && csvHead.endsWith(',VHF,Station,Station Code,Halt/Pass,Arrival,Departure,'
-    + 'Passing speed (km/h),Top speed on the way (km/h),Remark') && csvRows.length > 0 && csvRows.every(row => row.startsWith(','.repeat(31))),
-    'the saved CSV holds the journey log, the train details first in its header line', csvRows[0] || csvHead);
+  // The train details first, once: their names, then a line of what was filled in (nothing yet: 31 empty cells); an
+  // empty line; then the log, a line of its column names and a row for each entry. The halt where the train stood has
+  // the remark chosen from the dropdown.
+  const csvLines = csvFiles.length ? quiet(() => shell(`cat /sdcard/Download/${csvFiles[0]}`)).replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
+  const [trainHead = '', trainValues, gap, logHead, ...csvRows] = csvLines;
+  check(trainHead.startsWith('Date,Train No,Engine No,') && trainHead.endsWith(',LP CUG,ALP CUG,VHF') && trainValues === ','.repeat(30) && gap === ''
+    && logHead === 'Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark' && csvRows.length > 0,
+    'the saved CSV has the train details at its top, then the journey log', csvRows[0] || csvLines.slice(0, 4).join(' / '));
   if (remarkChosen) check(csvRows.some(row => /,halt,/.test(row) && row.endsWith(',"Home Signal ON"')), 'the remark chosen is in the CSV, with its halt',
     csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);
