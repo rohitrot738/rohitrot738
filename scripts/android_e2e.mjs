@@ -1012,6 +1012,28 @@ async function main() {
   check(trainKept.page && trainKept.said === 'Saved on this phone.' && JSON.parse(trainKept.kept || '{}').trainno === 'E2E 123',
     'Train details are kept on the phone', JSON.stringify(trainKept));
   shot('train-details');
+  // GDR: its date, and its place picked from IR's list of stations and sidings, which comes with the app and is
+  // fetched from it as the box is first used: typed in, the list shows under the box, and a finger on a place puts it
+  // in the box; both are kept.
+  await page.run(`const date = document.getElementById('td-gdrdate'); date.value = '2026-12-14'; date.dispatchEvent(new Event('input'));
+    const box = document.getElementById('td-gdr'); box.value = 'DDU'; box.dispatchEvent(new Event('input')); return true;`);
+  let gdrPlaces = [];
+  for (let wait = 0; wait < 20 && !gdrPlaces.length; wait++) {
+    await sleep(500);
+    gdrPlaces = await page.run(`return Array.from(document.getElementById('td-gdr-options').children).map(option => option.textContent);`);
+  }
+  check(gdrPlaces[0] === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU) · ECR', "GDR lists IR's stations and sidings for what is typed",
+    gdrPlaces.slice(0, 3).join(' | ') || 'no list');
+  await page.run(`document.getElementById('td-gdr').scrollIntoView({block: 'start'}); return true;`);
+  await settledShot('gdr-list');
+  if (gdrPlaces.length) await tap(page, '#td-gdr-options > button');
+  const gdrKept = await page.run(`const kept = JSON.parse(localStorage.getItem('safar-train-details') || '{}');
+    return {box: document.getElementById('td-gdr').value, list: document.getElementById('td-gdr-options').children.length,
+      date: kept.gdrdate, place: kept.gdr};`);
+  check(gdrKept.box === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU)' && gdrKept.list === 0 && gdrKept.date === '2026-12-14' && gdrKept.place === gdrKept.box,
+    'a finger on a place puts it in the GDR box, and the GDR is kept', JSON.stringify(gdrKept));
+  await settledShot('gdr-picked');
+  await page.run(`window.scrollTo(0, 0); return true;`);
   // Scan BPC, in the app only: the BPC reader (ML Kit, which the debug build carries) reads the made-up BPC drawn in
   // the page, its square code too, and the page makes the train details out of it; they are listed with a tick each,
   // and "Fill in" fills the ticked boxes, marked. (Google's scanner, which takes the picture, is tried at the end.)
