@@ -31,9 +31,9 @@ for (const page of PAGES) {
 }
 $('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
 // Train details, from the menu and from the main screen: the boxes as kept (an empty form with today's date), in the
-// app "Scan BPC" and "Scan LP/ALP", and the GDR box as tall as its words.
+// app "Scan BPC" and "Scan LP/ALP", and the places' boxes (the GDR's, Ex) as tall as their words.
 $('menu-train').onclick = $('details-open').onclick = () => {
-  showTrainDetails(); bpcScan.offer(); crewScan.offer(); openPage('train'); fitGdrBox();
+  showTrainDetails(); bpcScan.offer(); crewScan.offer(); openPage('train'); fitPlaceBoxes();
 };
 for (const from of ['about', 'account']) for (const page of ['privacy', 'terms'])
   $(`${from}-${page}`).onclick = () => openPage(page, from);

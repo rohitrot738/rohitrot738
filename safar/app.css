@@ -18,7 +18,7 @@ main{padding:12px 16px;max-width:600px;margin:auto}
 select,button,input,textarea{font-size:16px;padding:10px;border-radius:8px;border:0;margin:4px 4px 4px 0}
 input,textarea{width:100%;max-width:100%;box-sizing:border-box}
 input:not([type=checkbox]):not([type=radio]),select,textarea{border:1px solid var(--muted)}
-/* A box of several lines (the GDR's place) looks as the others do, and is as tall as its words (fitGdrBox). */
+/* A box of several lines (a place: the GDR's, Ex) looks as the others do, and is as tall as its words (fitPlaceBoxes). */
 textarea{display:block;font-family:inherit;line-height:normal;resize:none;overflow:hidden}
 input[type=checkbox]{width:22px;height:22px;margin:0;padding:0;flex:none}
 #route-list label{display:flex;gap:10px;align-items:center;padding:6px 0}
@@ -36,8 +36,13 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .form-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 10px;align-items:center}
 .form-grid label{overflow-wrap:anywhere}
 .form-grid .head{grid-column:1/-1;margin:10px 0 2px}.form-grid .head:first-child{margin-top:0}
-/* The GDR's list of stations and sidings: the whole width, under its box. */
+/* A place's list of stations and sidings (the GDR's, Ex): the whole width, under its box. */
 .form-grid .suggest{grid-column:1/-1}
+/* A box with its unit in it, after the number, not to be typed (Speed: kmph; BP percentage, BMBS: %); the box is white
+   in every theme, the unit grey on it. */
+.unit-box{position:relative;display:block;min-width:0}
+.unit-box input{padding-right:62px}
+.unit-box .unit{position:absolute;right:16px;top:50%;transform:translateY(-50%);pointer-events:none;color:#4b5563}
 /* A scanner's answer (Scan BPC, Scan LP/ALP): a tick, the box's name and what was read, a note under them; a box
    filled from a scan is marked yellow until it is changed. */
 .scan-review label{display:grid;grid-template-columns:auto minmax(0,2fr) minmax(0,3fr);gap:2px 10px;align-items:center;

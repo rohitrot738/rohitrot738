@@ -574,7 +574,7 @@ const BPC_SAMPLE = `
   return canvas.toDataURL('image/png');
 `;
 const BPC_FOUND = {trainno: 'TEST-RAKE-121212', engine: '31234', bpc: '50001234567', bpcfrom: 'TEST/ABC-YARD/XYZ/ECR',
-  issued: '2026-10-03', validity: '03/10/2026 to 07/11/2026', load: '48 BOXNHL', bp: '100%', bmbs: '16.67%', bptype: 'Twin',
+  issued: '2026-10-03', validity: '2026-11-07', load: '48 BOXNHL', bp: '100', bmbs: '16.67', bptype: 'Twin',
   last: 'ECR 31059259216 BVCM'};
 // CMS's sign-on screen for Scan LP/ALP, drawn in the page as a photo of it is: white letters on blue, the box saying
 // the guard is signed in, with its list of associated crew, made up and marked as a test sample, turned a little.
@@ -1112,6 +1112,22 @@ async function main() {
     && gdrWords <= gdrInside + 1 && gdrTall > oneLine + 8,
     'a finger on a place puts it in the GDR box, whole, and the GDR is kept', JSON.stringify(gdrKept));
   await settledShot('gdr-picked');
+  // Ex: a station or a siding from the same list, in a list of its own under its box (no date).
+  await page.run(`const box = document.getElementById('td-ex'); box.value = 'KUR'; box.dispatchEvent(new Event('input')); return true;`);
+  let exPlaces = [];
+  for (let wait = 0; wait < 20 && !exPlaces.length; wait++) {
+    await sleep(500);
+    exPlaces = await page.run(`return Array.from(document.getElementById('td-ex-options').children).map(option => option.textContent);`);
+  }
+  check(exPlaces[0] === 'KHURDA ROAD JN. (KUR), ECoR', "Ex lists IR's stations and sidings for what is typed", exPlaces.slice(0, 3).join(' | ') || 'no list');
+  await page.run(`document.getElementById('td-ex').scrollIntoView({block: 'center'}); return true;`);
+  if (exPlaces.length) await tap(page, '#td-ex-options > button');
+  const exKept = await page.run(`const kept = JSON.parse(localStorage.getItem('safar-train-details') || '{}');
+    return {box: document.getElementById('td-ex').value, list: document.getElementById('td-ex-options').children.length, place: kept.ex,
+      gdr: kept.gdr};`);
+  check(exKept.box === 'KHURDA ROAD JN. (KUR), ECoR' && exKept.list === 0 && exKept.place === exKept.box && exKept.gdr === gdrKept.place,
+    'a finger on a place puts it in the Ex box, and Ex is kept (the GDR as it was)', JSON.stringify(exKept));
+  await settledShot('ex-picked');
   await page.run(`window.scrollTo(0, 0); return true;`);
   // Scan BPC, in the app only: the BPC reader (ML Kit, which the debug build carries) reads the made-up BPC drawn in
   // the page, its square code too, and the page makes the train details out of it; they are listed with a tick each,
@@ -1144,13 +1160,23 @@ async function main() {
     await tap(page, '#bpc-fill');
     const filled = await page.run(`const box = key => [document.getElementById('td-' + key).value, document.getElementById('td-' + key).className];
       return {said: document.getElementById('bpc-status').textContent, review: document.getElementById('bpc-review').hidden,
-        bpc: box('bpc'), issued: box('issued'), last: box('last'), trainno: box('trainno'),
+        bpc: box('bpc'), issued: box('issued'), last: box('last'), trainno: box('trainno'), validity: box('validity'), bp: box('bp'), bmbs: box('bmbs'),
         kept: JSON.parse(localStorage.getItem('safar-train-details') || '{}').bpc};`);
     check(filled.review && /^Filled in \d+ boxes from the BPC/.test(filled.said) && filled.bpc.join() === `${BPC_FOUND.bpc},from-bpc` &&
       filled.issued[0] === BPC_FOUND.issued && filled.last[0] === BPC_FOUND.last && filled.trainno.join() === 'E2E 123,' &&
+      filled.validity[0] === BPC_FOUND.validity && filled.bp[0] === BPC_FOUND.bp && filled.bmbs[0] === BPC_FOUND.bmbs &&
       filled.kept === BPC_FOUND.bpc, '"Fill in" fills the ticked boxes from the BPC, marked, and keeps them', JSON.stringify(filled));
     await page.run(`document.getElementById('td-bpc').scrollIntoView({block: 'center'}); return true;`);
     await settledShot('bpc-filled');
+    // Validity is a date box as Issue Date is, and the shares have their % in the box, after the number.
+    const units = await page.run(`const near = (box, unit) => { const b = box.getBoundingClientRect(), u = unit.getBoundingClientRect();
+        return u.left > b.left + 40 && u.right <= b.right && u.top >= b.top && u.bottom <= b.bottom; };
+      return ['bp', 'bmbs', 'speed'].map(key => { const box = document.getElementById('td-' + key), unit = box.nextElementSibling;
+        return [key, unit && unit.textContent, !!unit && near(box, unit)]; }).concat([[document.getElementById('td-validity').type]]);`);
+    check(JSON.stringify(units) === '[["bp","%",true],["bmbs","%",true],["speed","kmph",true],["date"]]',
+      'BP percentage and BMBS show % in their boxes, Speed kmph, and Validity is a date', JSON.stringify(units));
+    await page.run(`document.getElementById('td-validity').scrollIntoView({block: 'start'}); return true;`);
+    await settledShot('units');
   }
   // Scan LP/ALP, in the app only: the reader reads the made-up CMS sign-on screen drawn in the page, and the page makes
   // the Loco Pilot's and the Assistant Loco Pilot's details out of it; they are listed with a tick each, and "Fill in"

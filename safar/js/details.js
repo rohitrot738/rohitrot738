@@ -4,26 +4,53 @@
 // whether it is a date (kept as 2026-12-12, as a date box gives it, and written in the CSV as 12/12/2026), and for
 // the GDR's date the field whose cell it is written in, before what that one has (the GDR: its date, then where it
 // was; one row of the CSV's tables). The train's own fields are in the order the user asked for, the order of the
-// page and of the CSV's tables.
+// page and of the CSV's tables. A field with a unit (UNITS) shows it beside its box, which keeps the number alone;
+// the CSV writes the number with its unit (75 kmph, 100%).
 const TRAIN_DETAILS_KEY = 'safar-train-details';
+const UNITS = {bp: '%', bmbs: '%', speed: 'kmph'};
 const TRAIN_FIELDS = [
   ['date', 'Date', true], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'],
   ['locodue', 'Loco Due', true], ['bpc', 'OPRS/BPC No'], ['bpcfrom', 'BPC Issued From'], ['issued', 'Issue Date', true],
-  ['validity', 'Validity'], ['load', 'Load'], ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'],
+  ['validity', 'Validity', true], ['load', 'Load'], ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'],
   ['bp', 'BP percentage'], ['bmbs', 'BMBS'], ['bptype', 'BP Type'], ['speed', 'Speed'],
   ['gdrdate', 'GDR Date', true, 'gdr'], ['gdr', 'GDR'], ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
   ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
   ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
   ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
   ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']
-].map(([key, label, date = false, partOf = null]) => ({key, label, date, partOf}));
+].map(([key, label, date = false, partOf = null]) => ({key, label, date, partOf, unit: UNITS[key] || ''}));
+// The boxes that take a station or a siding from all of Indian Railways (showPlaces): the GDR's place, and Ex.
+const PLACE_FIELDS = ['gdr', 'ex'];
 
-// What is kept: the fields filled in, as text; anything else kept is left out.
+// A value with its field's unit after it, as the guard writes it: 75 kmph, 75/65 kmph, 100%; words written in such
+// a box (NA) as they are.
+const withUnit = (f, value) => (!f.unit || !/\d$/.test(value) ? value : f.unit === '%' ? `${value}%` : `${value} ${f.unit}`);
+// A value without its field's unit, as its box keeps it: 100 for "100%", 75 for "75 kmph", "75 km/h" or "75 KMPH" (a
+// unit typed in, or kept by an older app).
+const UNIT_WRITTEN = {'%': /\s*%+$/, kmph: /\s*(?:k\.?m\.?\s*(?:p\.?\s*h\.?|\/\s*h(?:r|our)?\.?)|kph\.?)$/i};
+const withoutUnit = (f, value) => (f.unit ? value.replace(UNIT_WRITTEN[f.unit], '') : value);
+// A date as a date box keeps it (2026-11-07), out of what was kept: that, or else the last date written in it, as a
+// guard writes it, day first (an older app kept the Validity as "03/10/2026 to 07/11/2026"); '' if it has none.
+function keptDate(text) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const m = [...text.matchAll(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)/g)].pop();
+  if (!m) return '';
+  const [day, month, year] = [+m[1], +m[2], m[3].length === 2 ? 2000 + +m[3] : +m[3]], date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : '';
+}
+
+// What is kept: the fields filled in, as text (a date as a date box keeps it, a number without its unit); anything
+// else kept is left out.
 function readTrainDetails() {
   try {
     const kept = JSON.parse(localStorage.getItem(TRAIN_DETAILS_KEY) || '{}'), details = {};
-    if (kept && typeof kept === 'object' && !Array.isArray(kept))
-      for (const {key} of TRAIN_FIELDS) if (typeof kept[key] === 'string' && kept[key]) details[key] = kept[key];
+    if (kept && typeof kept === 'object' && !Array.isArray(kept)) {
+      for (const f of TRAIN_FIELDS) {
+        if (typeof kept[f.key] !== 'string' || !kept[f.key]) continue;
+        const value = f.date ? keptDate(kept[f.key]) : withoutUnit(f, kept[f.key]).trim();
+        if (value) details[f.key] = value;
+      }
+    }
     return details;
   } catch (e) { return {}; }
 }
@@ -37,17 +64,17 @@ function showTrainDetails() {
   const kept = readTrainDetails();
   for (const {key} of TRAIN_FIELDS) $('td-' + key).value = kept[key] || '';
   if (!Object.keys(kept).length) $('td-date').value = todayValue();
-  $('td-gdr-options').replaceChildren();
-  fitGdrBox();
+  for (const key of PLACE_FIELDS) $(`td-${key}-options`).replaceChildren();
+  fitPlaceBoxes();
 }
-// Kept as the boxes are, each a change (tidy: spaces at the ends and runs of spaces go); with Save the boxes show
-// it tidied too.
+// Kept as the boxes are, each a change (tidy: spaces at the ends and runs of spaces go, and a unit typed after a
+// number, as it is beside the box); with Save the boxes show it tidied too.
 function saveTrainDetails(tidyBoxes = false) {
   const say = text => { $('td-status').textContent = text; }, details = {};
-  for (const {key} of TRAIN_FIELDS) {
-    const value = String($('td-' + key).value || '').trim().replace(/\s+/g, ' ');
-    if (value) details[key] = value;
-    if (tidyBoxes) $('td-' + key).value = value;
+  for (const f of TRAIN_FIELDS) {
+    const value = withoutUnit(f, String($('td-' + f.key).value || '').trim().replace(/\s+/g, ' ')).trim();
+    if (value) details[f.key] = value;
+    if (tidyBoxes) $('td-' + f.key).value = value;
   }
   try { localStorage.setItem(TRAIN_DETAILS_KEY, JSON.stringify(details)); }
   catch (e) { say('Not saved: the phone has no room for it.'); return; }
@@ -73,7 +100,7 @@ const crewOf = f => CREW.indexOf(f.key.split('-')[0]);
 function trainDetailsCsv(quote, name) {
   const kept = readTrainDetails();
   const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
-  const text = f => kept[f.key] ? (f.date ? date(kept[f.key]) : kept[f.key]) : '';
+  const text = f => kept[f.key] ? (f.date ? date(kept[f.key]) : withUnit(f, kept[f.key])) : '';
   // A field's cell: what was filled in, after what its parts have (the GDR: "15/12/2026, <where>").
   const cell = f => {
     const value = [...TRAIN_FIELDS.filter(part => part.partOf === f.key), f].map(text).filter(Boolean).join(', ');
@@ -87,11 +114,12 @@ function trainDetailsCsv(quote, name) {
     [...pair(left[i]), '', ...pair(right[i]), ...(third[i] ? ['', ...third[i]] : [])].join(','));
 }
 
-// The GDR's place: a station or a siding anywhere on Indian Railways, picked by code or name from IR's list of codes
-// (ir-codes.json: stations, halts, cabins, yards, goods sheds and sidings, each with its zone), fetched the first
-// time it is wanted, and from the app's own stations that list does not have (OpenStreetMap's, and those added by the
-// user); or written in as it is, when it is in neither. Names are matched without their dots and commas ("PT DEEN"
-// finds "PT.DEEN DAYAL UPADHYAYA JN."), and by each word typed ("AMLAI SDG" finds "M/S AMLAI COLLIERY SDG, AMLAI").
+// The GDR's place, and Ex (PLACE_FIELDS): a station or a siding anywhere on Indian Railways, picked by code or name
+// from IR's list of codes (ir-codes.json: stations, halts, cabins, yards, goods sheds and sidings, each with its
+// zone), fetched the first time it is wanted, and from the app's own stations that list does not have
+// (OpenStreetMap's, and those added by the user); or written in as it is, when it is in neither. Names are matched
+// without their dots and commas ("PT DEEN" finds "PT.DEEN DAYAL UPADHYAYA JN."), and by each word typed ("AMLAI SDG"
+// finds "M/S AMLAI COLLIERY SDG, AMLAI").
 let irCodes = null, irCodesAsked = null;
 const plainWords = text => String(text).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 function loadIrCodes() {
@@ -104,12 +132,12 @@ function loadIrCodes() {
     .catch(e => { console.warn('The list of stations and sidings did not load', e); irCodesAsked = null; });
   return irCodesAsked;
 }
-// A place as it goes in the GDR box, its zone after it: PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR (a comma, not a dot, so
+// A place as it goes in its box, its zone after it: PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR (a comma, not a dot, so
 // that a spreadsheet reads the CSV's text right).
-const gdrPlaceLabel = p => (p.code ? `${p.name} (${p.code})` : p.name) + (p.zone ? `, ${p.zone}` : '');
+const placeLabel = p => (p.code ? `${p.name} (${p.code})` : p.name) + (p.zone ? `, ${p.zone}` : '');
 // Best first, as for a station (searchStations): the code itself, codes starting with what was typed, names starting
 // with it, names with it in them, then names with each of its words in them.
-function searchGdrPlaces(typed, limit = 40) {
+function searchPlaces(typed, limit = 40) {
   const text = typed.trim().toUpperCase(), plain = plainWords(typed), words = plain.split(' ').filter(Boolean);
   if (!words.length) return [];
   const places = [...(irCodes || [])], known = new Set(places.map(p => p.code));
@@ -134,31 +162,34 @@ function searchGdrPlaces(typed, limit = 40) {
   found.sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length || (a[1].name < b[1].name ? -1 : a[1].name > b[1].name ? 1 : 0));
   return found.slice(0, limit).map(item => item[1]);
 }
-// The list under the GDR box, for what is in it now; a place picked from it goes in the box, and is kept.
-function showGdrPlaces() {
-  const box = $('td-gdr'), list = $('td-gdr-options');
+// The list under a place's box (td-<key>-options), for what is in the box now; a place picked from it goes in the
+// box, and is kept.
+function showPlaces(key) {
+  const box = $('td-' + key), list = $(`td-${key}-options`);
   list.replaceChildren();
-  for (const p of searchGdrPlaces(String(box.value || ''))) {
+  for (const p of searchPlaces(String(box.value || ''))) {
     const option = document.createElement('button');
     option.type = 'button';
     option.className = 'alt';
-    option.textContent = gdrPlaceLabel(p) + (p.mine ? ' — added by you' : '');
+    option.textContent = placeLabel(p) + (p.mine ? ' — added by you' : '');
     option.onclick = () => {
-      box.value = gdrPlaceLabel(p);
+      box.value = placeLabel(p);
       list.replaceChildren();
-      fitGdrBox();
+      fitPlaceBoxes();
       saveTrainDetails();
     };
     list.append(option);
   }
 }
-// The GDR box as tall as its words: a long name shows whole, with its zone, on as many lines as it takes. Not while
-// the page is hidden, as nothing has a size then: the box is fitted as the page opens (main.js).
-function fitGdrBox() {
-  const box = $('td-gdr');
-  if (!box.offsetParent) return;
-  box.style.height = 'auto';
-  box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+// The places' boxes as tall as their words: a long name shows whole, with its zone, on as many lines as it takes. Not
+// while the page is hidden, as nothing has a size then: the boxes are fitted as the page opens (main.js).
+function fitPlaceBoxes() {
+  for (const key of PLACE_FIELDS) {
+    const box = $('td-' + key);
+    if (!box.offsetParent) continue;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+  }
 }
 
 // Remarks: why the train stopped, one of REMARKS or the guard's own words, chosen from a dropdown. The stop in
@@ -347,26 +378,26 @@ $('clock-remark').hidden = true;
 
 // A box filled by a scan (scan.js) is marked until it is changed.
 for (const {key} of TRAIN_FIELDS) $('td-' + key).oninput = () => { $('td-' + key).className = ''; saveTrainDetails(); };
-// The GDR's place: kept as it is typed, like any box, with the stations and sidings for it listed under it; the list
-// of codes is fetched as the box is first used, and the list shown again once it is there.
-{
-  const box = $('td-gdr'), keep = box.oninput;
+// A place (the GDR's, Ex): kept as it is typed, like any box, with the stations and sidings for it listed under it;
+// the list of codes is fetched as a box is first used, and the list shown again once it is there.
+for (const key of PLACE_FIELDS) {
+  const box = $('td-' + key), keep = box.oninput;
   box.oninput = () => {
     // One line of words, however many lines it shows: Enter, or a line break pasted in, ends it as Done does.
     if (/[\r\n]/.test(box.value)) { box.value = box.value.replace(/\s*[\r\n]+\s*/g, ' ').trim(); box.blur?.(); }
     keep();
-    fitGdrBox();
-    showGdrPlaces();
-    if (!irCodes) loadIrCodes().then(showGdrPlaces);
+    fitPlaceBoxes();
+    showPlaces(key);
+    if (!irCodes) loadIrCodes().then(() => showPlaces(key));
   };
   box.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); box.blur?.(); } };
-  window.addEventListener?.('resize', fitGdrBox);
   // The box and its list above the keyboard.
   box.onfocus = () => {
     loadIrCodes();
     box.scrollIntoView?.({block: 'start', behavior: 'smooth'});
   };
 }
+window.addEventListener?.('resize', fitPlaceBoxes);
 $('td-save').onclick = () => saveTrainDetails(true);
 $('td-clear').onclick = emptyTrainDetails;
 showTrainDetails();

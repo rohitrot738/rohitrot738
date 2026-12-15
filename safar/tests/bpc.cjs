@@ -40,7 +40,7 @@ const closedRows = [
   [2120, [1270, 'SSE/JE (C&W)'], [120, "LOCO PILOT'S NAME & SIGN"], [640, "TRAIN MANAGER'S NAME & SIGN."]]
 ];
 const closed = {trainno: 'XYZ-TEST-121212', engine: '31234', bpc: '50001234567', bpcfrom: 'DRY/GMO-YARD/DHN/ECR',
-  issued: '2026-10-03', validity: '03/10/2026 to 06/11/2026', load: '48 BOXNHL', bp: '97.92%', bmbs: '18.75%',
+  issued: '2026-10-03', validity: '2026-11-06', load: '48 BOXNHL', bp: '97.92', bmbs: '18.75',
   bptype: 'Twin', last: 'ECoR 30000000048 BVCM'};
 
 // A premium rake's BPC (green, from an exchange yard), which says the rake's speed over two lines.
@@ -61,7 +61,7 @@ const premiumRows = [
   [1640, [1030, '65...kmph in load / empty condition over SECR territory.']]
 ];
 const premium = {trainno: 'TST/ABC/1', engine: '41234', bpc: '50000120001', bpcfrom: 'EXCHANGE YARD-Testpur/R/SECR',
-  issued: '2026-12-09', validity: '09/12/2026 to 06/02/2027', load: '44', bp: '94.3%', bmbs: '11.36%', bptype: 'Twin',
+  issued: '2026-12-09', validity: '2027-02-06', load: '44', bp: '94.3', bmbs: '11.36', bptype: 'Twin',
   speed: '75/65', last: 'SWR 31000000044 BRN'};
 
 module.exports = async () => {
@@ -78,9 +78,9 @@ module.exports = async () => {
   assert.deepEqual(texts(scanned([[100, [100, 'ECoR 30000000048 BVCM 100']], [112, [110, 'NFR 30000000148 BVCM']]], {slope: 0})),
     ['ECoR 30000000048 BVCM 100', 'NFR 30000000148 BVCM']);
 
-  // ---- What is read: the code's number, else the printed one; the dates as a date box keeps them, the validity as
-  // the guard writes it; the shares as the guard writes them; the load with the type most wagons are; the last
-  // vehicle, numbered as many as the load. A premium rake's speed, over two lines.
+  // ---- What is read: the code's number, else the printed one; the dates as a date box keeps them, the validity its
+  // date of "valid upto"; the shares as their boxes keep them, their % beside the box; the load with the type most
+  // wagons are; the last vehicle, numbered as many as the load. A premium rake's speed, over two lines.
   assert.deepEqual(plain(readBpc(scanned(closedRows, {codes: [{format: 'datamatrix', value: '50001234567'}]}))), closed);
   assert.deepEqual(plain(readBpc(scanned(closedRows))), closed);
   assert.deepEqual(plain(readBpc(scanned(premiumRows, {slope: -0.02}))), premium);
@@ -96,10 +96,10 @@ module.exports = async () => {
   assert.equal(readBpc(scanned(unlabelled)).bpc, '50001234567');
   // A date that is none (31 February) is not one; with no issue date, the date by "upto" is the validity's end.
   const noIssue = closedRows.map(row => row[0] === 312 ? [312, [755, 'fRAte / Date'], [915, '31-02-2026']] : row);
-  assert.deepEqual([readBpc(scanned(noIssue)).issued, readBpc(scanned(noIssue)).validity], [undefined, 'upto 06/11/2026']);
+  assert.deepEqual([readBpc(scanned(noIssue)).issued, readBpc(scanned(noIssue)).validity], [undefined, '2026-11-06']);
   // A date long after the issue (more than 120 days) is not the validity's end, however near its "upto".
   const farDate = closedRows.map(row => row[0] === 392 ? [...row, [1400, 'ROH due 15-08-2028']] : row);
-  assert.equal(readBpc(scanned(farDate)).validity, '03/10/2026 to 06/11/2026');
+  assert.equal(readBpc(scanned(farDate)).validity, '2026-11-06');
   // A share over 100 (a reader's 409.00 for 100.00) is no share.
   const misread = closedRows.map(row => row[0] === 772 ? [772, [850, '6. Brake Power %'], [1460, '409.00']] : row);
   assert.equal(readBpc(scanned(misread)).bp, undefined);
@@ -157,7 +157,7 @@ module.exports = async () => {
     [true, 'OPRS/BPC No', '50001234567'],
     [true, 'BPC Issued From', 'DRY/GMO-YARD/DHN/ECR'],
     [true, 'Issue Date', '03/10/2026'],
-    [true, 'Validity', '03/10/2026 to 06/11/2026'],
+    [true, 'Validity', '06/11/2026'],
     [true, 'Load', '48 BOXNHL'],
     [true, 'BP percentage', '97.92%'],
     [true, 'BMBS', '18.75%'],
@@ -171,7 +171,7 @@ module.exports = async () => {
   assert.equal(el('bpc-review').hidden, true);
   assert.deepEqual(JSON.parse(app.store.get('safar-train-details')), {date: '2026-12-15', trainno: 'XYZ-TEST-121212',
     engine: '33049 + 33240', bpc: '50001234567', bpcfrom: 'DRY/GMO-YARD/DHN/ECR', issued: '2026-10-03',
-    validity: '03/10/2026 to 06/11/2026', load: '48 BOXNHL', bp: '97.92%', bmbs: '18.75%', bptype: 'Twin',
+    validity: '2026-11-06', load: '48 BOXNHL', bp: '97.92', bmbs: '18.75', bptype: 'Twin',
     last: 'ECoR 30000000048 BVCM'});
   assert.equal(el('bpc-status').textContent, 'Filled in 10 boxes from the BPC, marked yellow. Please check them.');
   assert.deepEqual(['trainno', 'engine', 'bpc', 'issued', 'last'].map(key => el('td-' + key).className || ''), ['from-bpc', '', 'from-bpc', 'from-bpc', 'from-bpc']);
@@ -184,9 +184,14 @@ module.exports = async () => {
 
   // Cancel fills in nothing; a scan given up, a page with nothing of a BPC, a scanner that did not open, and a reader
   // still downloading each say so.
+  // A number is listed with its unit, as its box shows it beside it (75/65 kmph), and so is what a box has now.
+  el('td-bmbs').value = '12';
   answers.push(Promise.resolve(scanned(premiumRows)));
   el('bpc-scan').onclick();
   await flush();
+  const listed = name => el('bpc-list').children.find(item => item.children[1].textContent === name).children.slice(2).map(c => c.textContent);
+  assert.deepEqual([listed('Speed'), listed('BMBS'), listed('Validity')], [['75/65 kmph'], ['11.36%', 'Now: 12%'], ['06/02/2027']]);
+  el('td-bmbs').value = '';
   el('bpc-cancel').onclick();
   assert.deepEqual([el('bpc-review').hidden, el('bpc-status').hidden], [true, true]);
   assert.equal(el('td-speed').value, '');

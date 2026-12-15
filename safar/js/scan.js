@@ -44,9 +44,11 @@ function scanCard({id, fields, unticked = [], notes = {}, read, mark, words}) {
       tick.checked = !unticked.includes(key);
       const name = document.createElement('b'), value = document.createElement('span');
       name.textContent = field.label;
-      value.textContent = field.date ? dmy(what[key]) : what[key];
+      // as the guard writes it: a date as 20/11/2026, a number with its unit (75 kmph, 100%)
+      const shown = text => (field.date ? dmy(text) : withUnit(field, text));
+      value.textContent = shown(what[key]);
       item.append(tick, name, value);
-      for (const text of [notes[key], what.notes?.[key], now && now !== what[key] && `Now: ${field.date ? dmy(now) : now}`]) {
+      for (const text of [notes[key], what.notes?.[key], now && now !== what[key] && `Now: ${shown(now)}`]) {
         if (!text) continue;
         const note = document.createElement('span');
         note.className = 'note';
