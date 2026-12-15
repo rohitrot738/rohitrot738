@@ -616,6 +616,41 @@ const CREW_SAMPLE = `
 `;
 const CREW_FOUND = {'lp-name': 'RAM KUMAR II', 'lp-hq': 'XYZ', 'lp-id': 'XYZ1234', 'lp-cug': '9876543210',
   'alp-name': 'SHYAM SUNDAR', 'alp-hq': 'XYZ', 'alp-id': 'XYZ5678', 'alp-cug': '9123456789'};
+// A harder one, as a photo of a screen taken at a slant is: the screen turned and leaning back, its letters soft and
+// striped by its lines; the crew's lobby is no station's code, though its end is one (HEMR: MR is a station's).
+// CREW_FOUND_2 is what the page must make of it.
+const CREW_SAMPLE_2 = `
+  const canvas = document.createElement('canvas');
+  canvas.width = 1280;
+  canvas.height = 720;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#0f172a';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.setTransform(0.98, -0.055, -0.1, 0.88, 90, 110);
+  g.fillStyle = '#2563eb';
+  g.fillRect(0, 0, 1120, 560);
+  g.filter = 'blur(0.7px)';
+  const write = (x, y, text, size, color = '#eef2ff') => {
+    g.font = 'bold ' + size + 'px sans-serif';
+    g.fillStyle = color;
+    g.textAlign = 'center';
+    g.fillText(text, x, y);
+  };
+  write(560, 50, 'TEST SAMPLE 2 - NOT A REAL SIGN-ON', 22, '#fde047');
+  write(560, 120, 'You have been signed in', 46);
+  write(560, 180, 'LIST OF ASSOCIATED CREW -', 30);
+  write(560, 226, 'MOHAN DAS (DFC)(HEMR2468) - LPG (919988776655)', 30);
+  write(560, 272, 'GOPAL RAI XII (DFC)(HEMR1357) - SALP (918877665544)', 30);
+  write(560, 470, 'Welcome In Crew Management System', 32);
+  write(560, 520, 'WE WISH YOU A SAFE JOURNEY', 32);
+  g.filter = 'none';
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = 'rgba(0, 0, 0, 0.12)';
+  for (let y = 0; y < canvas.height; y += 4) g.fillRect(0, y, canvas.width, 1);
+  return canvas.toDataURL('image/png');
+`;
+const CREW_FOUND_2 = {'lp-name': 'MOHAN DAS', 'lp-hq': 'HEMR', 'lp-id': 'HEMR2468', 'lp-cug': '9988776655',
+  'alp-name': 'GOPAL RAI XII', 'alp-hq': 'HEMR', 'alp-id': 'HEMR1357', 'alp-cug': '8877665544'};
 
 // Whether the built app still starts EmojiCompat (its manifest names the initializer), read with aapt2.
 function emojiCompatInManifest() {
@@ -1151,6 +1186,32 @@ async function main() {
       '"Fill in" fills the Loco Pilot\'s and the Assistant Loco Pilot\'s boxes, marked, and keeps them', JSON.stringify(crewFilled));
     await page.run(`document.getElementById('td-lp-name').scrollIntoView({block: 'start'}); return true;`);
     await settledShot('crew-filled');
+  }
+  // The harder photo: both of the crew read, their lobby whole. What the reader read is logged, for the page's own
+  // tests, and shown in the card's "What the scanner read".
+  await page.run(`window.crewSample2 = null;
+    nativePlugin('SafarScan').read({image: (() => { ${CREW_SAMPLE_2} })()})
+      .then(read => { window.crewSample2 = {read}; }, e => { window.crewSample2 = {error: (e.code || '') + ' ' + e.message}; });
+    return true;`);
+  for (let wait = 0; wait < 60 && !await page.run(`return !!window.crewSample2;`); wait++) await sleep(1000);
+  closeHungDialogs();
+  const crewRead2 = await page.run(`const s = window.crewSample2, found = s && s.read && readCrew(s.read);
+    return found ? {found, notes: found.notes, rows: bpcRows(s.read).map(r => r.text)} : s;`);
+  check(!!crewRead2?.found, 'the reader reads a harder photo of a CMS sign-on screen', crewRead2 ? crewRead2.error : 'no answer in a minute');
+  if (crewRead2?.found) {
+    log('CMS sample 2 in rows:', crewRead2.rows.join(' / '));
+    log('CMS sample 2 notes:', JSON.stringify(crewRead2.notes));
+    const wrong = Object.keys({...CREW_FOUND_2, ...crewRead2.found}).filter(key => crewRead2.found[key] !== CREW_FOUND_2[key])
+      .map(key => `${key}: ${crewRead2.found[key]} (not ${CREW_FOUND_2[key]})`);
+    check(!wrong.length, 'Scan LP/ALP reads both of the crew on a harder photo, their lobby whole (HEMR, not MR)', wrong.join('; '));
+    await page.run(`crewScan.show(readCrew(window.crewSample2.read)); document.getElementById('crew-seen-box').open = true;
+      document.getElementById('crew-card').scrollIntoView({block: 'start'}); return true;`);
+    const seenShown = await page.run(`const box = document.getElementById('crew-seen-box');
+      return !box.hidden && box.open && document.getElementById('crew-seen').textContent.includes('HEMR')
+        && document.getElementById('crew-seen').getBoundingClientRect().height > 40;`);
+    check(seenShown, 'the crew card shows what the scanner read, folded under the list');
+    await settledShot('crew-seen');
+    await page.run(`document.getElementById('crew-cancel').click(); return document.getElementById('crew-seen-box').hidden;`);
   }
   // Back to the page's top, where its Back button is (and the ☰ button, once back): taps off the screen touch nothing.
   await page.run(`window.scrollTo(0, 0); return true;`);

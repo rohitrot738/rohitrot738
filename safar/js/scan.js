@@ -3,7 +3,8 @@
 // or from the gallery, and ML Kit reads it, both on the phone); a line saying how it went; and what was read, with a
 // tick each, for the guard to check before "Fill in" puts the ticked ones in their boxes, marked until changed.
 // What the scanner answers: {width, height, lines: [{text, box: [left, top, right, bottom], corners: [[x, y] x 4]}],
-// codes: [{format, value}]}, the lines in no particular order; or {cancelled: true}.
+// codes: [{format, value}]}, the lines in no particular order; or {cancelled: true}. A card can also show what the
+// scanner read (its <id>-seen-box), for the guard to look at when something was not read.
 
 // A date box's date (2026-11-20) as it is written (20/11/2026).
 const dmy = iso => iso.split('-').reverse().join('/');
@@ -12,7 +13,8 @@ const dmy = iso => iso.split('-').reverse().join('/');
 //   id: the start of its elements' names (bpc: bpc-card, bpc-scan, bpc-status, bpc-review, bpc-list, bpc-missing,
 //     bpc-fill, bpc-cancel); fields: the boxes it can fill, in the page's order; unticked: those not ticked at first;
 //   notes: {key: a note under what was read for that box}; read: the scanner's answer made into {key: value}, a date
-//   as a date box keeps it (2026-11-20); mark: the class of a box it filled;
+//   as a date box keeps it (2026-11-20), with notes of its own for this answer ({key: note}) and the text read (seen)
+//   if it has them; mark: the class of a box it filled;
 //   words: {ask: said while the scanner is open, nothing: said when nothing was read, from: 'the BPC',
 //     here: 'this BPC', failed: 'The BPC'}.
 // Returns {show (what was read, to tick), offer (the card, in the app only)}.
@@ -23,7 +25,14 @@ function scanCard({id, fields, unticked = [], notes = {}, read, mark, words}) {
     el('status').textContent = text;
     el('status').hidden = !text;
   };
-  // What was read, with a tick for each box it can fill and what the box has now, if something else.
+  // What the scanner read, folded up under the card, where the card has room for it.
+  const seen = text => {
+    if (!el('seen-box')) return;
+    el('seen-box').hidden = !text;
+    el('seen').textContent = text || '';
+  };
+  // What was read, with a tick for each box it can fill and what the box has now, if something else; what the scanner
+  // read under it.
   const show = what => {
     found = what;
     ticks = [];
@@ -37,7 +46,7 @@ function scanCard({id, fields, unticked = [], notes = {}, read, mark, words}) {
       name.textContent = field.label;
       value.textContent = field.date ? dmy(what[key]) : what[key];
       item.append(tick, name, value);
-      for (const text of [notes[key], now && now !== what[key] && `Now: ${field.date ? dmy(now) : now}`]) {
+      for (const text of [notes[key], what.notes?.[key], now && now !== what[key] && `Now: ${field.date ? dmy(now) : now}`]) {
         if (!text) continue;
         const note = document.createElement('span');
         note.className = 'note';
@@ -50,11 +59,13 @@ function scanCard({id, fields, unticked = [], notes = {}, read, mark, words}) {
     const missing = fields.filter(k => !what[k]).map(k => TRAIN_FIELDS.find(f => f.key === k).label);
     el('missing').textContent = missing.length ? `Not read on ${words.here}: ${missing.join(', ')}.` : '';
     el('review').hidden = false;
+    seen(what.seen);
   };
   const close = () => {
     found = null;
     ticks = [];
     el('review').hidden = true;
+    seen('');
   };
   // The ticked ones go in their boxes, marked until changed, and are kept as the boxes are.
   const fill = () => {
@@ -79,7 +90,7 @@ function scanCard({id, fields, unticked = [], notes = {}, read, mark, words}) {
       const answer = await scanner.scan();
       if (answer?.cancelled) { say('No page was scanned.'); return; }
       const what = await read(answer);
-      if (!Object.keys(what).length) { say(words.nothing); return; }
+      if (!Object.keys(what).length) { seen(what.seen); say(words.nothing); return; }
       say('');
       show(what);
     } catch (e) {

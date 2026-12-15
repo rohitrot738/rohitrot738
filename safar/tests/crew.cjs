@@ -19,7 +19,7 @@ const both = {'lp-name': 'RAM KUMAR II', 'lp-hq': 'XYZ', 'lp-id': 'XYZ1234', 'lp
   'alp-name': 'SHYAM SUNDAR', 'alp-hq': 'XYZ', 'alp-id': 'XYZ5678', 'alp-cug': '9123456789'};
 
 module.exports = async () => {
-  const page = setup(stationFetcher([['XYZ', 'Test Lobby', 25, 83], ['CXYZ', 'Other Lobby', 25.5, 83.5]]));
+  const page = setup(stationFetcher([['XYZ', 'Test Lobby', 25, 83], ['CXYZ', 'Other Lobby', 25.5, 83.5], ['YZ', 'Yz Halt', 26, 84]]));
   await flush();
   const {readCrew} = page.context;
   const plain = value => JSON.parse(JSON.stringify(value));
@@ -36,6 +36,10 @@ module.exports = async () => {
     'SHYAM SUNDAR[DFC]{XYZ5678} ~ SALP [+91 91234 56789]')), {...both, 'lp-name': 'RAM KUMAR III'});
   assert.deepEqual(crewOf(screen('RAM KUMAR lI (DFC)(XYZl234) LPG (919876543210)', ALP)), both);
   assert.deepEqual(crewOf(screen('RAM KUMAR || (DFC)(XYZ1234) - LPG (919876543210)', ALP)), both);
+  for (const [read, name] of [['XIl', 'XII'], ['XII', 'XII'], ['Vl', 'VI'], ['XL', 'XI']]) {
+    assert.equal(crewOf(screen(`RAM KUMAR ${read} (DFC)(XYZ1234) - LPG (919876543210)`, ALP))['lp-name'], `RAM KUMAR ${name}`, read);
+  }
+  assert.equal(crewOf(screen('MOHAN LAL (DFC)(XYZ1234) - LPG (919876543210)', ALP))['lp-name'], 'MOHAN LAL');
   // A reader's stray marks after a name, or in it, are no part of it, and the crew ID is still read whole.
   assert.deepEqual(crewOf(screen('RAM KUMAR II] (DFC)(XYZ1234) . LPG (919876543210)', 'SHYAM ~ SUNDAR“(DFC)(XYZ5678) - SALP (919123456789)')), both);
   // The brackets between the mark and the crew ID misread (X, or none): the mark is no part of the lobby, which is a
@@ -70,19 +74,79 @@ module.exports = async () => {
   for (const number of ['915123456789', '9191234567890']) {
     assert.equal(crewOf(screen(LP, `SHYAM SUNDAR(DFC)(XYZ5678) - SALP (${number})`))['alp-cug'], undefined);
   }
-  // A line whose designation was not read is no one's: the next line's name is not taken for it.
+  // A line whose designation was not read does not take the next line's name for it.
   const alpOnly = {'alp-name': 'SHYAM SUNDAR', 'alp-hq': 'XYZ', 'alp-id': 'XYZ5678', 'alp-cug': '9123456789'};
-  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234) -', ALP)), alpOnly);
-  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234', ALP)), alpOnly);
+  const {'lp-cug': noCug, ...lpUncalled} = both;
+  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234) -', ALP)), lpUncalled);
+  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234', ALP)), lpUncalled);
   // A lobby that is no station's code is kept as it was read, for the guard to see: a short one as a lobby, a long one
-  // (a mark run into it) whole.
+  // (a mark run into it) without CMS's mark, or whole.
   assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(QQQ1234) - LPG (919876543210)')),
     {'lp-name': 'RAM KUMAR II', 'lp-hq': 'QQQ', 'lp-id': 'QQQ1234', 'lp-cug': '9876543210'});
-  assert.equal(crewOf(screen('RAM KUMAR II (DFCXQQQQ1234) - LPG (919876543210)'))['lp-id'], 'DFCXQQQQ1234');
+  assert.equal(crewOf(screen('RAM KUMAR II (DFCXQQQQ1234) - LPG (919876543210)'))['lp-id'], 'QQQQ1234');
+  assert.equal(crewOf(screen('RAM KUMAR II (OFCXQQQQ1234) - LPG (919876543210)'))['lp-id'], 'OFCXQQQQ1234');
+  // A lobby that is CMS's own code, no station's (QWYZ), though its end is one (YZ): kept whole, with CMS's mark run
+  // into it (the brackets between them read as a letter, or not at all), and with a mark or a space read inside it.
+  // A mark and a lobby read with a space between them are two words.
+  for (const id of ['(DFC)(QWYZ5678)', '(DFCXQWYZ5678)', '(DFCQWYZ5678)', '(DFCJQWYZ5678)', '(DECXQWYZ5678)',
+    '(DFC)(QW YZ5678)', '(DFC)(QW.YZ5678)', '(DFC)QW.YZ5678)', '(DFC)(QWY Z5678)', '(DFCXQW YZ5678)', '(DFC)(Q WYZ5678)',
+    'QW.YZ5678', '(DFC QWYZ5678)']) {
+    assert.deepEqual(crewOf(screen(LP, `SHYAM SUNDAR ${id} - SALP (919123456789)`)), {...both, 'alp-hq': 'QWYZ', 'alp-id': 'QWYZ5678'}, id);
+  }
+  // A bracket read as a letter before a lobby of four letters, a station's code or not: no part of it.
+  for (const id of ['(DFC)CQWYZ5678)', '(DFC)XQWYZ5678)', '(DFC) IQWYZ5678)', 'LQWYZ5678)']) {
+    assert.equal(crewOf(screen(LP, `SHYAM SUNDAR ${id} - SALP (919123456789)`))['alp-id'], 'QWYZ5678', id);
+  }
+  // A mark run into a lobby that is a station's code: the station's code, whatever its first letter.
+  assert.equal(crewOf(screen(LP, 'SHYAM SUNDAR (DFCCXYZ5678) - SALP (919123456789)'))['alp-hq'], 'CXYZ');
+  assert.deepEqual(crewOf(screen(LP, 'SHYAM SUNDAR (DFC XYZ5678) - SALP (919123456789)')), both);
+  // The mark's brackets not read: no part of the name.
+  assert.deepEqual(crewOf(screen(LP, 'SHYAM SUNDAR DFC)(XYZ5678) - SALP (919123456789)')), both);
+  assert.deepEqual(crewOf(screen(LP, 'SHYAM SUNDAR DFC XYZ5678) - SALP (919123456789)')), both);
+  // After the number, a bracket read as a J, or as an l (no digit of it).
+  assert.deepEqual(crewOf(screen(LP, 'SHYAM SUNDAR(DFC)(XYZ5678J - SALP (919123456789)')), both);
+  assert.deepEqual(crewOf(screen(LP, 'SHYAM SUNDAR(DFC)(XYZ5678l - SALP (919123456789)')), both);
+  // A designation read with a 1 or an I for its L.
+  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234) - 1PG (919876543210)', ALP)), both);
+  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234) - IPG (919876543210)', ALP)), both);
+  // A line read as two: the next one begins with its designation and number.
+  assert.deepEqual(crewOf(screen('RAM KUMAR II (DFC)(XYZ1234) .', 'LPG (919876543210)', ALP)), both);
+  assert.deepEqual(crewOf(screen(LP, 'SHYAM SUNDAR(DFC)(XYZ5678) -', [[600, '- SALP (919123456789)']])), both);
+  // A line whose designation was not read, with a mobile number as a crew line has, is the one of the two that was not
+  // read: the Loco Pilot first, as CMS lists them; a note on its first box says so. A word in small letters after the
+  // crew ID is no designation CMS writes: a misreading, as if none was read.
+  const lpNote = 'Its designation was not read: please check this is the Loco Pilot';
+  const alpNote = 'Its designation was not read: please check this is the Assistant Loco Pilot';
+  const guessed = (...crew) => { const found = readCrew(scanned(screen(...crew))); return [plain(found), {...found.notes}]; };
+  for (const lp of ['RAM KUMAR II (DFC)(XYZ1234) - (919876543210)', 'RAM KUMAR II (DFC)(XYZ1234) - rhe (919876543210)',
+    'RAM KUMAR II (DFC)(XYZ1234) (919876543210)']) {
+    assert.deepEqual(guessed(lp, ALP), [both, {'lp-name': lpNote}], lp);
+  }
+  assert.deepEqual(guessed(LP, 'SHYAM SUNDAR(DFC)(XYZ5678) - (919123456789)'), [both, {'alp-name': alpNote}]);
+  assert.deepEqual(guessed('SHYAM SUNDAR(DFC)(XYZ5678) - (919123456789)', LP), [both, {'alp-name': alpNote}]);
+  assert.deepEqual(guessed('RAM KUMAR II (DFC)(XYZ1234) - (919876543210)', 'SHYAM SUNDAR(DFC)(XYZ5678) ~ (919123456789)'),
+    [both, {'lp-name': lpNote, 'alp-name': alpNote}]);
+  const {'lp-name': unnamed, ...noName} = both;
+  assert.deepEqual(guessed('i (DFC)(XYZ1234) - (919876543210)', ALP), [noName, {'lp-hq': lpNote}]);
+  // Without a mobile number, a line with a name of two words or more: a glare, or the designation and number read on
+  // another line.
+  assert.deepEqual(guessed('RAM KUMAR II (DFC)(XYZ1234) - (91987654)', ALP), [lpUncalled, {'lp-name': lpNote}]);
+  assert.deepEqual(guessed('RAM KUMAR II (DFC)(XYZ1234)', [[280, ALP], [1300, 'LPG (919876543210)']]),
+    [lpUncalled, {'lp-name': lpNote}]);
+  // Not one more than the two, nor a guard's line (its designation read, in capitals), nor one with neither a mobile
+  // number nor a name of two words.
+  assert.deepEqual(guessed(LP, ALP, 'HARI OM (XYZ2222) - (919000000002)'), [both, {}]);
+  assert.deepEqual(guessed('MOHAN LAL (XYZ0001) - GG (919000000001)', ALP), [alpOnly, {}]);
+  assert.deepEqual(guessed('LOCO NO 31234', ALP), [alpOnly, {}]);
+  assert.deepEqual(guessed('i (DFC)(XYZ1234) -', ALP), [alpOnly, {}]);
+  // What the scanner read comes with it: its rows top to bottom, as they were read.
+  assert.deepEqual(readCrew(scanned(screen(LP, ALP))).seen.split('\n').slice(3, 7),
+    ['You have been signed in Hold Page', 'LIST OF ASSOCIATED CREW -', LP, ALP]);
+  assert.equal(readCrew(null).seen, '');
   // Nothing of a crew on a page that is none.
   for (const nothing of [null, {}, {lines: 'x'}, {lines: [{text: 'Hello'}, {text: 7, box: [0, 0, 1, 1]}]},
     scanned([[100, [50, 'A shopping list'], [600, 'Milk 2']]]), scanned([[312, [90, 'BPC No.'], [405, '50001234567']]]),
-    scanned(screen('RAM KUMAR (XYZ1234)', 'Dec 12 14:28 (919876543210)'))]) {
+    scanned(screen('RAM (XYZ1234)', 'Dec 12 14:28 (919876543210)')), scanned(screen('TRAIN NO 12345'))]) {
     assert.deepEqual(plain(readCrew(nothing)), {});
   }
 
@@ -93,7 +157,8 @@ module.exports = async () => {
   assert.equal(page.elements['crew-card'].hidden, true);
   const answers = [];
   const scanner = {scan: () => answers.shift()};
-  const app = setup(stationFetcher([['XYZ', 'Test Lobby', 25, 83]]),
+  const stationsOnly = stationFetcher([['XYZ', 'Test Lobby', 25, 83]]);
+  const app = setup(async url => (url === 'ir-codes.json' ? {ok: true, json: async () => [['QQQ', 'TEST GOODS SHED', 'ECR']]} : stationsOnly(url)),
     [['safar-train-details', JSON.stringify({date: '2026-12-15', 'lp-cug': '9000000000'})]],
     {isNativePlatform: () => true, Plugins: {SafarScan: scanner}});
   await flush();
@@ -120,10 +185,14 @@ module.exports = async () => {
     [true, 'ALP CUG', '9123456789']]);
   assert.equal(el('crew-missing').textContent, '');
   assert.ok(bpcUntouched());
+  // What the scanner read, folded up under the list: its rows as they were read, top to bottom.
+  assert.equal(el('crew-seen-box').hidden, false);
+  assert.match(el('crew-seen').textContent, /^Dec 12 14:28\n/);
+  assert.ok(el('crew-seen').textContent.includes(`\n${LP}\n${ALP}\n`));
   // The LP's CUG is left as it was (unticked).
   el('crew-list').children[3].children[0].checked = false;
   el('crew-fill').onclick();
-  assert.equal(el('crew-review').hidden, true);
+  assert.deepEqual([el('crew-review').hidden, el('crew-seen-box').hidden, el('crew-seen').textContent], [true, true, '']);
   assert.deepEqual(JSON.parse(app.store.get('safar-train-details')), {date: '2026-12-15', 'lp-name': 'RAM KUMAR II',
     'lp-hq': 'XYZ', 'lp-id': 'XYZ1234', 'alp-name': 'SHYAM SUNDAR', 'alp-hq': 'XYZ', 'alp-id': 'XYZ5678',
     'lp-cug': '9000000000', 'alp-cug': '9123456789'});
@@ -149,7 +218,24 @@ module.exports = async () => {
   el('crew-scan').onclick();
   await flush();
   el('crew-cancel').onclick();
-  assert.deepEqual([el('crew-review').hidden, el('crew-status').hidden, el('td-lp-name').value], [true, true, '']);
+  assert.deepEqual([el('crew-review').hidden, el('crew-status').hidden, el('td-lp-name').value, el('crew-seen-box').hidden],
+    [true, true, '', true]);
+  // A line whose designation was not read: the note on its first row says whose it was taken for.
+  answers.push(Promise.resolve(scanned(screen('RAM KUMAR II (DFC)(XYZ1234) - (919876543210)', ALP))));
+  el('crew-scan').onclick();
+  await flush();
+  assert.deepEqual(rows().slice(0, 3), [
+    [true, 'Loco Pilot Name', 'RAM KUMAR II', 'Its designation was not read: please check this is the Loco Pilot'],
+    [true, 'Loco Pilot H/Q', 'XYZ', 'From the crew ID'],
+    [true, 'Loco Pilot ID', 'XYZ1234']]);
+  assert.equal(el('crew-list').children.length, 8);
+  el('crew-cancel').onclick();
+  // A scan fetches IR's list of codes first: a bracket read as a letter before a code only it has is no part of it.
+  answers.push(Promise.resolve(scanned(screen('RAM KUMAR II (DFC)IQQQ1234) - LPG (919876543210)', ALP))));
+  el('crew-scan').onclick();
+  await flush();
+  assert.deepEqual(rows()[2], [true, 'Loco Pilot ID', 'QQQ1234']);
+  el('crew-cancel').onclick();
   // A scan given up, a picture with no crew on it, a scanner that did not open, one still downloading, and anything
   // else each say so.
   const says = async answer => {
@@ -160,10 +246,14 @@ module.exports = async () => {
     return el('crew-status').textContent;
   };
   assert.equal(await says(Promise.resolve({cancelled: true})), 'No page was scanned.');
+  assert.equal(el('crew-seen-box').hidden, true);
+  // A picture with no crew read on it: what the scanner read is shown, for the guard to see why.
   assert.equal(await says(Promise.resolve(scanned([[100, [50, 'A shopping list']]]))),
     'No Loco Pilot or Assistant Loco Pilot could be read on that picture. Please scan the CMS screen again: its list of associated crew, straight on and sharp, without glare.');
+  assert.deepEqual([el('crew-seen-box').hidden, el('crew-seen').textContent], [false, 'A shopping list']);
   assert.equal(await says(Promise.reject(Object.assign(new Error('UNSUPPORTED'), {code: 'NO_SCANNER'}))),
     'The scanner did not open (UNSUPPORTED). It needs Google Play services, and the internet the first time.');
+  assert.deepEqual([el('crew-seen-box').hidden, el('crew-seen').textContent], [true, '']);
   assert.equal(await says(Promise.reject(Object.assign(new Error('The text reader is still being downloaded.'), {code: 'DOWNLOAD'}))),
     'The text reader is still being downloaded.');
   assert.equal(await says(Promise.reject(new Error('boom'))), 'The crew could not be read (boom). Please try again.');
