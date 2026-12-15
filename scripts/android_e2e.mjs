@@ -1022,7 +1022,7 @@ async function main() {
     await sleep(500);
     gdrPlaces = await page.run(`return Array.from(document.getElementById('td-gdr-options').children).map(option => option.textContent);`);
   }
-  check(gdrPlaces[0] === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU) · ECR', "GDR lists IR's stations and sidings for what is typed",
+  check(gdrPlaces[0] === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', "GDR lists IR's stations and sidings for what is typed",
     gdrPlaces.slice(0, 3).join(' | ') || 'no list');
   await page.run(`document.getElementById('td-gdr').scrollIntoView({block: 'start'}); return true;`);
   await settledShot('gdr-list');
@@ -1030,7 +1030,7 @@ async function main() {
   const gdrKept = await page.run(`const kept = JSON.parse(localStorage.getItem('safar-train-details') || '{}');
     return {box: document.getElementById('td-gdr').value, list: document.getElementById('td-gdr-options').children.length,
       date: kept.gdrdate, place: kept.gdr};`);
-  check(gdrKept.box === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU)' && gdrKept.list === 0 && gdrKept.date === '2026-12-14' && gdrKept.place === gdrKept.box,
+  check(gdrKept.box === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR' && gdrKept.list === 0 && gdrKept.date === '2026-12-14' && gdrKept.place === gdrKept.box,
     'a finger on a place puts it in the GDR box, and the GDR is kept', JSON.stringify(gdrKept));
   await settledShot('gdr-picked');
   await page.run(`window.scrollTo(0, 0); return true;`);

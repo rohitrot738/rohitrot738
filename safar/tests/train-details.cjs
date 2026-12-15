@@ -98,7 +98,7 @@ module.exports = async () => {
     {name: 'Native Station', id: 'NAT', source: 'DataMeet + project fallback', near: 40, type: 'pass', t: Date.UTC(2026, 10, 13, 5, 0)},
     {name: 'Halt', id: 'HLT', source: 'OpenStreetMap', near: 60, type: 'halt', arr: Date.UTC(2026, 10, 13, 5, 10), dep: Date.UTC(2026, 10, 13, 5, 12), remark: 'ACP'}];
   const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', locodue: '2026-12-20', validity: '06/12/2026 to 09/01/2027',
-    gdrdate: '2026-12-14', gdr: 'PT.DEEN DAYAL UPADHYAYA JN. (DDU)', 'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
+    gdrdate: '2026-12-14', gdr: 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
   const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
     [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
   const tables = [
@@ -109,7 +109,7 @@ module.exports = async () => {
     'Loco Due,"20/12/2026",,BMBS,',
     'OPRS/BPC No,,,BP Type,',
     'BPC Issued From,,,Speed,',
-    'Issue Date,"06/12/2026",,GDR,"14/12/2026, PT.DEEN DAYAL UPADHYAYA JN. (DDU)"',
+    'Issue Date,"06/12/2026",,GDR,"14/12/2026, PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR"',
     'Validity,"06/12/2026 to 09/01/2027",,Last Vehicle,',
     'Load,,,Sign ON,'];
   const crew = [
@@ -189,23 +189,23 @@ module.exports = async () => {
   await flush();
   assert.equal(irAsked, 1);
   await type('ddu');
-  assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU) · ECR', 'TEST SIDING NEAR DDU (DDUX)']);
+  assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'TEST SIDING NEAR DDU (DDUX)']);
   assert.equal(JSON.parse(gdrApp.store.get('safar-train-details')).gdr, 'ddu');   // kept as it is typed
   g['td-gdr-options'].children[0].onclick();
   assert.deepEqual([g['td-gdr'].value, places(), JSON.parse(gdrApp.store.get('safar-train-details')).gdr],
-    ['PT.DEEN DAYAL UPADHYAYA JN. (DDU)', [], 'PT.DEEN DAYAL UPADHYAYA JN. (DDU)']);
+    ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', [], 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
   await type('pt deen');
-  assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU) · ECR']);
+  assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
   await type(' amlai  sdg');
-  assert.deepEqual(places(), ['M/S AMLAI COLLIERY SDG, AMLAI (AACS) · SECR']);
+  assert.deepEqual(places(), ['M/S AMLAI COLLIERY SDG, AMLAI (AACS), SECR']);
   await type('m/s.amlai');                             // written "M/S." as often as "M/S"
-  assert.deepEqual(places(), ['M/S AMLAI COLLIERY SDG, AMLAI (AACS) · SECR']);
+  assert.deepEqual(places(), ['M/S AMLAI COLLIERY SDG, AMLAI (AACS), SECR']);
   await type('KUR');                                   // a code the list gives two names: both
-  assert.deepEqual(places(), ['KHURDA ROAD JN. (KUR) · ECoR', 'ADB COAL HANDLING PLANT (KUR)']);
+  assert.deepEqual(places(), ['KHURDA ROAD JN. (KUR), ECoR', 'ADB COAL HANDLING PLANT (KUR)']);
   // The app's own stations that the list does not have: a catalog station of another code, OpenStreetMap's without a
   // code, the user's own. A station the list has (NAT), and OpenStreetMap's copy of it, are listed once, as the list's.
   await type('nat');
-  assert.deepEqual(places(), ['NATIVE STATION (NAT) · NR']);
+  assert.deepEqual(places(), ['NATIVE STATION (NAT), NR']);
   await type('siding');
   assert.deepEqual(places(), ['Osm Siding', 'My Ballast Siding — added by you', 'TEST SIDING NEAR DDU (DDUX)']);
   await type('zz');
@@ -234,7 +234,7 @@ module.exports = async () => {
   e['td-gdr'].oninput();
   assert.deepEqual(earlyPlaces(), []);
   await flush();
-  assert.deepEqual([irAsked, earlyPlaces()], [2, ['PT.DEEN DAYAL UPADHYAYA JN. (DDU) · ECR', 'TEST SIDING NEAR DDU (DDUX)']]);
+  assert.deepEqual([irAsked, earlyPlaces()], [2, ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'TEST SIDING NEAR DDU (DDUX)']]);
   // At most 40 places are listed.
   const many = setup(async url => url === 'ir-codes.json'
     ? {ok: true, json: async () => Array.from({length: 60}, (_, i) => [`S${i}`, `SIDING ${i}`])}
@@ -261,8 +261,8 @@ module.exports = async () => {
   await flush();
   real.elements['td-gdr'].onfocus();
   await flush();
-  for (const [typed, first] of [['ddu', ['PT.DEEN DAYAL UPADHYAYA JN. (DDU) · ECR']],
-    ['amlai colliery', ['AMLAI COLLIERY SDG, AMLAI (ACLA) · SECR', 'M/S AMLAI COLLIERY SDG, AMLAI (AACS) · SECR']]]) {
+  for (const [typed, first] of [['ddu', ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']],
+    ['amlai colliery', ['AMLAI COLLIERY SDG, AMLAI (ACLA), SECR', 'M/S AMLAI COLLIERY SDG, AMLAI (AACS), SECR']]]) {
     real.elements['td-gdr'].value = typed;
     real.elements['td-gdr'].oninput();
     assert.deepEqual(real.elements['td-gdr-options'].children.slice(0, first.length).map(option => option.textContent), first, typed);

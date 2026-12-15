@@ -103,7 +103,9 @@ function loadIrCodes() {
     .catch(e => { console.warn('The list of stations and sidings did not load', e); irCodesAsked = null; });
   return irCodesAsked;
 }
-const gdrPlaceLabel = p => p.code ? `${p.name} (${p.code})` : p.name;
+// A place as it goes in the GDR box, its zone after it: PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR (a comma, not a dot, so
+// that a spreadsheet reads the CSV's text right).
+const gdrPlaceLabel = p => (p.code ? `${p.name} (${p.code})` : p.name) + (p.zone ? `, ${p.zone}` : '');
 // Best first, as for a station (searchStations): the code itself, codes starting with what was typed, names starting
 // with it, names with it in them, then names with each of its words in them.
 function searchGdrPlaces(typed, limit = 40) {
@@ -139,7 +141,7 @@ function showGdrPlaces() {
     const option = document.createElement('button');
     option.type = 'button';
     option.className = 'alt';
-    option.textContent = gdrPlaceLabel(p) + (p.zone ? ` · ${p.zone}` : '') + (p.mine ? ' — added by you' : '');
+    option.textContent = gdrPlaceLabel(p) + (p.mine ? ' — added by you' : '');
     option.onclick = () => {
       box.value = gdrPlaceLabel(p);
       list.replaceChildren();
