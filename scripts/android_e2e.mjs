@@ -1027,11 +1027,15 @@ async function main() {
   await page.run(`document.getElementById('td-gdr').scrollIntoView({block: 'start'}); return true;`);
   await settledShot('gdr-list');
   if (gdrPlaces.length) await tap(page, '#td-gdr-options > button');
+  // The box shows the place whole, its zone too, on more lines than a box of one line has (none of it hidden).
   const gdrKept = await page.run(`const kept = JSON.parse(localStorage.getItem('safar-train-details') || '{}');
-    return {box: document.getElementById('td-gdr').value, list: document.getElementById('td-gdr-options').children.length,
-      date: kept.gdrdate, place: kept.gdr};`);
-  check(gdrKept.box === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR' && gdrKept.list === 0 && gdrKept.date === '2026-12-14' && gdrKept.place === gdrKept.box,
-    'a finger on a place puts it in the GDR box, and the GDR is kept', JSON.stringify(gdrKept));
+    const box = document.getElementById('td-gdr'), one = document.getElementById('td-last');
+    return {box: box.value, list: document.getElementById('td-gdr-options').children.length, date: kept.gdrdate,
+      place: kept.gdr, tall: [box.offsetHeight, box.scrollHeight, box.clientHeight, one.offsetHeight]};`);
+  const [gdrTall, gdrWords, gdrInside, oneLine] = gdrKept.tall;
+  check(gdrKept.box === 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR' && gdrKept.list === 0 && gdrKept.date === '2026-12-14' && gdrKept.place === gdrKept.box
+    && gdrWords <= gdrInside + 1 && gdrTall > oneLine + 8,
+    'a finger on a place puts it in the GDR box, whole, and the GDR is kept', JSON.stringify(gdrKept));
   await settledShot('gdr-picked');
   await page.run(`window.scrollTo(0, 0); return true;`);
   // Scan BPC, in the app only: the BPC reader (ML Kit, which the debug build carries) reads the made-up BPC drawn in

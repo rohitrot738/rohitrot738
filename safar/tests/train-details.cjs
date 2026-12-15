@@ -23,14 +23,15 @@ module.exports = async () => {
   const emptyForm = FIELDS.map(([key]) => key === 'date' ? today : '');
 
   // ---- The page: from the menu and from the main screen, each field a name beside its box; four of them dates. The
-  // GDR's place has its list of stations and sidings under it.
-  for (const [key] of FIELDS) assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><input id="td-${key}"`), key);
+  // GDR's place, a box of as many lines as its words take, has its list of stations and sidings under it.
+  for (const [key] of FIELDS)
+    assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><${key === 'gdr' ? 'textarea' : 'input'} id="td-${key}"`), key);
   for (const key of ['date', 'issued', 'locodue', 'gdrdate']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
-  assert.match(html, /<label for="td-gdrdate">GDR Date<\/label><input id="td-gdrdate" type="date">\n  <label for="td-gdr">GDR Station\/Siding<\/label><input id="td-gdr" [^>]*>\n  <div class="suggest" id="td-gdr-options"><\/div>/);
+  assert.match(html, /<label for="td-gdrdate">GDR Date<\/label><input id="td-gdrdate" type="date">\n  <label for="td-gdr">GDR Station\/Siding<\/label><textarea id="td-gdr" rows="1" [^>]*><\/textarea>\n  <div class="suggest" id="td-gdr-options"><\/div>/);
   // The page has the train's own fields in the order of the CSV's two tables (the user's): Loco Due under Loco Shed,
   // BPC Issued From under OPRS/BPC No.
   const crewKey = /^(lp|alp|guard)-|^vhf$/;
-  assert.deepEqual([...html.matchAll(/<input id="td-([a-z-]+)"/g)].map(m => m[1]).filter(key => !crewKey.test(key)),
+  assert.deepEqual([...html.matchAll(/<(?:input|textarea) id="td-([a-z-]+)"/g)].map(m => m[1]).filter(key => !crewKey.test(key)),
     FIELDS.map(([key]) => key).filter(key => !crewKey.test(key)));
   const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
   await flush();
@@ -194,6 +195,38 @@ module.exports = async () => {
   g['td-gdr-options'].children[0].onclick();
   assert.deepEqual([g['td-gdr'].value, places(), JSON.parse(gdrApp.store.get('safar-train-details')).gdr],
     ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', [], 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
+  // The box as tall as its words, the name and its zone whole, on the page: as a place is picked, as it is typed, as
+  // the page opens. Not while the page is hidden (no size then).
+  const box = g['td-gdr'], tall = () => box.style.height;
+  assert.equal(tall(), undefined);                    // a hidden page: left as it is
+  Object.assign(box, {offsetParent: {}, scrollHeight: 64, offsetHeight: 42, clientHeight: 40});
+  g['td-gdr-options'].children = [];
+  await type('ddu');
+  assert.equal(tall(), '66px');                       // the words' height and the border's
+  box.scrollHeight = 88;
+  g['td-gdr-options'].children[0].onclick();
+  assert.equal(tall(), '90px');
+  box.scrollHeight = 40;
+  g['menu-train'].onclick();
+  assert.deepEqual([tall(), box.value], ['42px', 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
+  box.offsetParent = null;
+  box.scrollHeight = 500;
+  await type('pt');
+  assert.equal(tall(), '42px');
+  // One line of words: Enter ends it, as Done does (the keyboard closes), and does not go in; a line break pasted in
+  // is a space.
+  let blurred = 0, kept = 0;
+  box.blur = () => blurred++;
+  const key = name => ({key: name, preventDefault() { kept++; }});
+  box.onkeydown(key('Enter'));
+  box.onkeydown(key('D'));
+  assert.deepEqual([kept, blurred], [1, 1]);
+  await type('DDU\n');
+  assert.deepEqual([box.value, blurred, JSON.parse(gdrApp.store.get('safar-train-details')).gdr], ['DDU', 2, 'DDU']);
+  await type('PT.DEEN\r\n  DAYAL\n');
+  assert.deepEqual([box.value, blurred], ['PT.DEEN DAYAL', 3]);
+  await type('pt  deen ');                            // spaces as typed, without a line break, are left alone
+  assert.deepEqual([box.value, blurred], ['pt  deen ', 3]);
   await type('pt deen');
   assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
   await type(' amlai  sdg');

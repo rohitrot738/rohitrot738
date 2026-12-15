@@ -38,6 +38,7 @@ function showTrainDetails() {
   for (const {key} of TRAIN_FIELDS) $('td-' + key).value = kept[key] || '';
   if (!Object.keys(kept).length) $('td-date').value = todayValue();
   $('td-gdr-options').replaceChildren();
+  fitGdrBox();
 }
 // Kept as the boxes are, each a change (tidy: spaces at the ends and runs of spaces go); with Save the boxes show
 // it tidied too.
@@ -145,10 +146,19 @@ function showGdrPlaces() {
     option.onclick = () => {
       box.value = gdrPlaceLabel(p);
       list.replaceChildren();
+      fitGdrBox();
       saveTrainDetails();
     };
     list.append(option);
   }
+}
+// The GDR box as tall as its words: a long name shows whole, with its zone, on as many lines as it takes. Not while
+// the page is hidden, as nothing has a size then: the box is fitted as the page opens (main.js).
+function fitGdrBox() {
+  const box = $('td-gdr');
+  if (!box.offsetParent) return;
+  box.style.height = 'auto';
+  box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
 }
 
 // Remarks: why the train stopped, one of REMARKS or the guard's own words, chosen from a dropdown. The stop in
@@ -340,16 +350,21 @@ for (const {key} of TRAIN_FIELDS) $('td-' + key).oninput = () => { $('td-' + key
 // The GDR's place: kept as it is typed, like any box, with the stations and sidings for it listed under it; the list
 // of codes is fetched as the box is first used, and the list shown again once it is there.
 {
-  const keep = $('td-gdr').oninput;
-  $('td-gdr').oninput = () => {
+  const box = $('td-gdr'), keep = box.oninput;
+  box.oninput = () => {
+    // One line of words, however many lines it shows: Enter, or a line break pasted in, ends it as Done does.
+    if (/[\r\n]/.test(box.value)) { box.value = box.value.replace(/\s*[\r\n]+\s*/g, ' ').trim(); box.blur?.(); }
     keep();
+    fitGdrBox();
     showGdrPlaces();
     if (!irCodes) loadIrCodes().then(showGdrPlaces);
   };
+  box.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); box.blur?.(); } };
+  window.addEventListener?.('resize', fitGdrBox);
   // The box and its list above the keyboard.
-  $('td-gdr').onfocus = () => {
+  box.onfocus = () => {
     loadIrCodes();
-    $('td-gdr').scrollIntoView?.({block: 'start', behavior: 'smooth'});
+    box.scrollIntoView?.({block: 'start', behavior: 'smooth'});
   };
 }
 $('td-save').onclick = () => saveTrainDetails(true);
