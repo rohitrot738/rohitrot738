@@ -57,18 +57,22 @@ function emptyTrainDetails() {
 }
 // The train details at the top of the CSV, as its lines. The train's own (all but the crew and their radio) are two
 // tables side by side, half the fields in each: a row for each field, its name and beside it what was filled in, then
-// an empty column and the other table's. Under them, after an empty line, the crew's (Loco Pilot, Assistant Loco Pilot,
-// Previous Guard) and the radio's (LP CUG, ALP CUG, VHF): a line of their names and a line of what was filled in. A
-// field not filled in is an empty cell; name quotes a field's name if it has to be.
-const CREW_FIELD = /^(lp|alp|guard)-|^vhf$/;
+// an empty column and the other table's. Under them, after an empty line, a third table, of the crew: a line of the
+// Loco Pilot's fields' names (Name, H/Q, ID, CUG) and under it a line of what was filled in; the same for the Assistant
+// Loco Pilot, then for the Previous Guard (Name, H/Q, ID), then for the radio (VHF). A field not filled in is an empty
+// cell; name quotes a field's name if it has to be.
+const CREW = ['lp', 'alp', 'guard', 'vhf'];
+// Which of CREW a field is about (lp-name: the Loco Pilot), or -1 for the train's own.
+const crewOf = f => CREW.indexOf(f.key.split('-')[0]);
 function trainDetailsCsv(quote, name) {
   const kept = readTrainDetails();
   const date = value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : value; };
   const cell = f => kept[f.key] ? quote(f.date ? date(kept[f.key]) : kept[f.key]) : '';
-  const train = TRAIN_FIELDS.filter(f => !CREW_FIELD.test(f.key)), crew = TRAIN_FIELDS.filter(f => CREW_FIELD.test(f.key));
+  const train = TRAIN_FIELDS.filter(f => crewOf(f) < 0), crew = CREW.map((who, i) => TRAIN_FIELDS.filter(f => crewOf(f) === i));
   const half = Math.ceil(train.length / 2), left = train.slice(0, half), right = train.slice(half);
   const tables = left.map((f, i) => [name(f.label), cell(f), ...(right[i] ? ['', name(right[i].label), cell(right[i])] : [])]);
-  return [...tables.map(row => row.join(',')), '', crew.map(f => name(f.label)).join(','), crew.map(cell).join(',')];
+  return [...tables.map(row => row.join(',')), '',
+    ...crew.flatMap(fields => [fields.map(f => name(f.label)).join(','), fields.map(cell).join(',')])];
 }
 
 // Remarks: why the train stopped, one of REMARKS or the guard's own words, chosen from a dropdown. The stop in

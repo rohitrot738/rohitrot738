@@ -771,17 +771,19 @@ async function main() {
   const csvNote = await page.run(`return document.getElementById('csv-status').textContent;`);
   check(csvFiles.length === 1, "CSV download saves the log in the phone's Download folder", csvFiles.join(', ') || 'nothing there');
   // The train details first (nothing filled in yet: their names, with empty cells): the train's in two tables side by
-  // side, ten rows, then an empty line and the crew's, a line of names and one of empty cells; an empty line; then the
-  // log, a line of its column names and a row for each entry. The halt where the train stood has the remark chosen
-  // from the dropdown.
+  // side, ten rows; an empty line and the crew's table, a line of names and one of empty cells for the Loco Pilot, the
+  // Assistant Loco Pilot, the Previous Guard and the radio in turn; an empty line; then the log, a line of its column
+  // names and a row for each entry. The halt where the train stood has the remark chosen from the dropdown.
   const csvLines = csvFiles.length ? quiet(() => shell(`cat /sdcard/Download/${csvFiles[0]}`)).replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
   const logAt = csvLines.indexOf('Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark');
   const csvTop = logAt < 0 ? csvLines : csvLines.slice(0, logAt), csvRows = logAt < 0 ? [] : csvLines.slice(logAt + 1);
-  check(csvTop.length === 14 && csvTop[0] === 'Date,,,Ex,' && csvTop[9] === 'Commodity,,,Loco Due,' && csvTop[10] === ''
-    && (csvTop[11] || '').startsWith('Loco Pilot Name,') && csvTop[11].endsWith(',LP CUG,ALP CUG,VHF') && csvTop[12] === ','.repeat(11)
-    && csvTop[13] === '' && csvRows.length > 0,
-    'the saved CSV has the train details at its top (two tables side by side, then the crew), then the journey log',
-    csvRows[0] || csvLines.slice(0, 15).join(' / '));
+  const crewTable = ['', 'Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG', ',,,',
+    'Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG', ',,,',
+    'Previous Guard Name,Previous Guard H/Q,Previous Guard ID', ',,', 'VHF', '', ''];
+  check(csvTop.length === 20 && csvTop[0] === 'Date,,,Ex,' && csvTop[9] === 'Commodity,,,Loco Due,'
+    && JSON.stringify(csvTop.slice(10)) === JSON.stringify(crewTable) && csvRows.length > 0,
+    'the saved CSV has the train details at its top (two tables side by side, then a table of the crew), then the journey log',
+    csvRows[0] || csvLines.slice(0, 21).join(' / '));
   if (remarkChosen) check(csvRows.some(row => /,halt,/.test(row) && row.endsWith(',"Home Signal ON"')), 'the remark chosen is in the CSV, with its halt',
     csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);

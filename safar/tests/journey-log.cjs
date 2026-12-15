@@ -120,12 +120,14 @@ module.exports = async () => {
   assert.match(savedFiles[0].name, /^train-log-\d{4}-\d{2}-\d{2}-\d{4}\.csv$/);
   assert.equal(savedFiles[0].mimeType, 'text/csv');
   // The train details come first (none filled in here: their names, with empty cells): the train's in two tables side
-  // by side, ten rows, and after an empty line the crew's, a line of names and one of empty cells. Then an empty line,
-  // and the log, where a station's data came from is not written.
+  // by side, ten rows; after an empty line the crew's table, a line of names and one of empty cells for the Loco Pilot,
+  // the Assistant Loco Pilot, the Previous Guard and the radio in turn. Then an empty line, and the log, where a
+  // station's data came from is not written.
   const csvTop = csvParts(savedFiles[0].text).top;
-  assert.deepEqual([csvTop.length, csvTop[0], csvTop[9], csvTop[10], csvTop[12], csvTop[13]],
-    [14, 'Date,,,Ex,', 'Commodity,,,Loco Due,', '', ','.repeat(11), '']);
-  assert.ok(csvTop[11].startsWith('Loco Pilot Name,') && csvTop[11].endsWith(',LP CUG,ALP CUG,VHF'), csvTop[11]);
+  assert.deepEqual([csvTop.length, csvTop[0], csvTop[9]], [20, 'Date,,,Ex,', 'Commodity,,,Loco Due,']);
+  assert.deepEqual(csvTop.slice(10), ['', 'Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG', ',,,',
+    'Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG', ',,,',
+    'Previous Guard Name,Previous Guard H/Q,Previous Guard ID', ',,', 'VHF', '', '']);
   assert.deepEqual(csvParts(savedFiles[0].text).rows, ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
     '"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""']);
   assert.equal(csvApp.elements['csv-status'].hidden, false);
