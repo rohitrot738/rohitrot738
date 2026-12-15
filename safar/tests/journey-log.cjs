@@ -122,8 +122,8 @@ module.exports = async () => {
   // The train details come first (their names, then a line of empty cells: none filled in here) and an empty line;
   // then the log, where a station's data came from is not written.
   const [trainHead, trainValues, gap, ...csvRows] = savedFiles[0].text.split('\n');
-  assert.ok(trainHead.startsWith('Date,Train No,Engine No,') && trainHead.endsWith(',LP CUG,ALP CUG,VHF'), trainHead);
-  assert.deepEqual([trainValues, gap], [','.repeat(30), '']);
+  assert.ok(trainHead.startsWith('Date,Train No,Engine No,') && trainHead.endsWith(',LP CUG,ALP CUG,VHF,Loco Due'), trainHead);
+  assert.deepEqual([trainValues, gap], [','.repeat(31), '']);
   assert.deepEqual(csvRows, ['Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark',
     '"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
     '"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""']);

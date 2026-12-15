@@ -13,7 +13,7 @@ const TRAIN_FIELDS = [
   ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
   ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
   ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
-  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']
+  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF'], ['locodue', 'Loco Due', true]
 ].map(([key, label, date = false]) => ({key, label, date}));
 
 // What is kept: the fields filled in, as text; anything else kept is left out.

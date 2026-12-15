@@ -11,7 +11,7 @@ const FIELDS = [['date', 'Date'], ['trainno', 'Train No'], ['engine', 'Engine No
   ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
   ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
   ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
-  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']];
+  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF'], ['locodue', 'Loco Due']];
 const REMARKS = ['Loop ON', 'Starter ON', 'Home Signal ON', 'Gate Signal ON', 'IBH ON', 'ACP', 'Advance Signal ON', 'Stopped by unknown reason'];
 
 module.exports = async () => {
@@ -22,7 +22,9 @@ module.exports = async () => {
 
   // ---- The page: from the menu and from the main screen, each field a name beside its box; two of them dates.
   for (const [key] of FIELDS) assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><input id="td-${key}"`), key);
-  for (const key of ['date', 'issued']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
+  for (const key of ['date', 'issued', 'locodue']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
+  // Loco Due, the date the engine is due at its shed, is the last field in the CSV and under Loco Shed on the page.
+  assert.match(html, /<input id="td-shed"[^>]*>\n  <label for="td-locodue">Loco Due<\/label>/);
   const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
   await flush();
   const el = id => app.context.document.getElementById(id);
@@ -42,7 +44,8 @@ module.exports = async () => {
   assert.equal(el('td-trainno').value, ' 12345  UP ');  // not changed under the fingers
   el('td-save').onclick();
   assert.equal(el('td-trainno').value, '12345 UP');
-  const filled = Object.fromEntries(FIELDS.map(([key], i) => [key, key === 'date' ? '2026-12-12' : key === 'issued' ? '2026-12-06' : `${key} ${i}`]));
+  const dates = {date: '2026-12-12', issued: '2026-12-06', locodue: '2026-12-20'};
+  const filled = Object.fromEntries(FIELDS.map(([key], i) => [key, dates[key] || `${key} ${i}`]));
   for (const [key] of FIELDS) el('td-' + key).value = filled[key];
   el('td-vhf').oninput();
   assert.deepEqual(JSON.parse(app.store.get('safar-train-details')), filled);
@@ -82,17 +85,18 @@ module.exports = async () => {
   const trip = [
     {name: 'Native Station', id: 'NAT', source: 'DataMeet + project fallback', near: 40, type: 'pass', t: Date.UTC(2026, 10, 13, 5, 0)},
     {name: 'Halt', id: 'HLT', source: 'OpenStreetMap', near: 60, type: 'halt', arr: Date.UTC(2026, 10, 13, 5, 10), dep: Date.UTC(2026, 10, 13, 5, 12), remark: 'ACP'}];
-  const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', validity: '06/12/2026 to 09/01/2027',
+  const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', locodue: '2026-12-20', validity: '06/12/2026 to 09/01/2027',
     'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
   const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
     [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
-  const value = key => ({date: '12/12/2026', issued: '06/12/2026', 'lp-name': 'Ramesh ""Babu"" Kumar'})[key] ?? someDetails[key];
+  const value = key => ({date: '12/12/2026', issued: '06/12/2026', locodue: '20/12/2026', 'lp-name': 'Ramesh ""Babu"" Kumar'})[key] ?? someDetails[key];
   const trainHead = FIELDS.map(([, label]) => label).join(',');
   const logHead = 'Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark';
-  const details = FIELDS.map(([key]) => value(key) ? `"${value(key)}"` : '').join(','), noDetails = ','.repeat(30);
+  const details = FIELDS.map(([key]) => value(key) ? `"${value(key)}"` : '').join(','), noDetails = ','.repeat(31);
   const entries = ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
   assert.deepEqual(withDetails.context.logCsv().split('\n'), [trainHead, details, '', logHead, ...entries]);
-  assert.equal(trainHead.split(',').length, 31);
+  assert.equal(trainHead.split(',').length, 32);
+  assert.ok(trainHead.endsWith(',VHF,Loco Due') && details.endsWith(',"5","20/12/2026"'), details);
   const without = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify(trip)]]);
   assert.deepEqual(without.context.logCsv().split('\n'), [trainHead, noDetails, '', logHead, ...entries]);
   const detailsOnly = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify(someDetails)]]);
