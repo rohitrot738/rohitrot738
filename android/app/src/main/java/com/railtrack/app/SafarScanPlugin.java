@@ -77,6 +77,13 @@ public class SafarScanPlugin extends Plugin {
     private ActivityResultLauncher<IntentSenderRequest> scanner;
     /** The page's call waiting for the scanner, or null. */
     private PluginCall scanning;
+    /**
+     * For the scan begun last: the scanner, and why Google Play services had not got it as it was opened (or null).
+     * Said if the scanner comes back without a page while Google Play services still has not got it: the scanner
+     * then could not work, and it was not the user's Back.
+     */
+    private volatile GmsDocumentScanner scanClient;
+    private volatile String scanMissing;
 
     @Override
     public void load() {
@@ -109,6 +116,8 @@ public class SafarScanPlugin extends Plugin {
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build());
+        scanClient = client;
+        scanMissing = null;
         // While the user scans, Google Play services can be getting the reader, if it has not yet.
         work.execute(this::askForReaders);
         work.execute(() -> {
@@ -116,15 +125,16 @@ public class SafarScanPlugin extends Plugin {
                 // The first time, Google Play services downloads the scanner before it can open.
                 awaitModules("scanner", client);
             } catch (ModuleMissing e) {
-                scanning = null;
-                call.reject(e.getMessage(), "DOWNLOAD", e);
-                return;
+                // The scanner may open all the same (it asks for its download as well): that is said only if not.
+                scanMissing = e.getMessage();
+                Log.w(TAG, scanMissing);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 scanning = null;
                 call.reject("it was stopped", "NO_SCANNER", e);
                 return;
             }
+            String download = scanMissing;
             getBridge().executeOnMainThread(() -> {
                 Activity activity = getActivity();
                 if (activity == null) {
@@ -144,7 +154,8 @@ public class SafarScanPlugin extends Plugin {
                     .addOnFailureListener(e -> {
                         scanning = null;
                         Log.w(TAG, "The scanner did not open", e);
-                        call.reject(describe(e), "NO_SCANNER", e);
+                        if (download != null) call.reject(download, "DOWNLOAD", e);
+                        else call.reject(describe(e), "NO_SCANNER", e);
                     });
             });
         });
@@ -162,9 +173,18 @@ public class SafarScanPlugin extends Plugin {
             return;
         }
         if (pages == null || pages.isEmpty()) {
-            JSObject none = new JSObject();
-            none.put("cancelled", true);
-            call.resolve(none);
+            String missing = scanMissing;
+            GmsDocumentScanner client = scanClient;
+            if (missing == null || client == null) {
+                call.resolve(cancelled());
+                return;
+            }
+            // Google Play services had not got the scanner as it opened: unless it has it now, the scanner came back
+            // because it could not work, and what to do is said.
+            work.execute(() -> {
+                if (modulesThere(client)) call.resolve(cancelled());
+                else call.reject(missing, "DOWNLOAD");
+            });
             return;
         }
         work.execute(() -> {
@@ -300,6 +320,26 @@ public class SafarScanPlugin extends Plugin {
         box.put(rect.right);
         box.put(rect.bottom);
         return box;
+    }
+
+    private static JSObject cancelled() {
+        JSObject none = new JSObject();
+        none.put("cancelled", true);
+        return none;
+    }
+
+    /** Whether Google Play services has these now; true if it cannot be told. On the worker thread. */
+    private boolean modulesThere(OptionalModuleApi... apis) {
+        try {
+            return Tasks.await(ModuleInstall.getClient(getContext()).areModulesAvailable(apis), 30, TimeUnit.SECONDS)
+                .areModulesAvailable();
+        } catch (ExecutionException | TimeoutException e) {
+            Log.w(TAG, "Could not ask whether Google Play services has it now", e);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
     }
 
     /** Asks Google Play services for the reader now, if it does not have it yet; nothing waits for it. */

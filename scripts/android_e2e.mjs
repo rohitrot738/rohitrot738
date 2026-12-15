@@ -27,16 +27,24 @@ const shell = command => adb('shell', command).trim();
 const quiet = fn => { try { return fn(); } catch (e) { return String(e.stderr || e.message || e).trim(); } };
 // The window Android gives keys to, Back among them: the app's, unless a system dialog is over it.
 const keyWindow = () => (quiet(() => shell('dumpsys window')).match(/mCurrentFocus=(.*)/) || [])[1] || '';
+// Closes another app's "... isn't responding" dialog, and says so in the log: the emulator's home screen hangs at
+// times on a busy machine (once while ML Kit read a page), and its dialog then stood over the app for the rest of the
+// run, in every screenshot, while the page was still driven through DevTools. The window with the keys does not
+// always show it: that stayed the hung home screen's own. One for this app is left alone: that would be the app's own
+// fault, for the checks to find. Whether one was closed.
+function closeHungDialogs() {
+  const hung = [...new Set([...quiet(() => shell('dumpsys window windows')).matchAll(/Not Responding: ([\w.]+)/g)]
+    .map(found => found[1]))].filter(name => name !== PACKAGE);
+  for (const name of hung) log('closing', name, 'which is not responding:', quiet(() => shell(`am force-stop ${name}`)) || 'ok');
+  if (hung.length) quiet(() => shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS'));
+  return hung.length > 0;
+}
 // The phone's Back key, once the app's window is the one that gets it. A system dialog over the app takes the keys,
-// and Back was lost on it: "Pixel Launcher isn't responding" (the emulator's home screen hangs at times on a busy
-// machine) stood over the app while the page was still driven through DevTools. Such a dialog is closed first, and
-// said in the log. One for this app is left alone: that would be the app's own fault, for the checks to find.
+// and Back was lost on it: such a dialog is closed first.
 async function pressBack() {
   for (let attempt = 0; attempt < 10 && !keyWindow().includes(PACKAGE + '/'); attempt++) {
-    const other = keyWindow();
-    log('Back would go to another window:', other);
-    const hung = (other.match(/Not Responding: ([\w.]+)/) || [])[1];
-    if (hung && hung !== PACKAGE) log('closing', hung, quiet(() => shell(`am force-stop ${hung}`)) || 'ok');
+    log('Back would go to another window:', keyWindow());
+    closeHungDialogs();
     quiet(() => shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS'));
     await sleep(1000);
   }
@@ -177,6 +185,8 @@ async function openPage() {
 }
 
 function shot(name) {
+  // Another app's hung dialog is not the app's: closed first, and the screen given a moment to be drawn without it.
+  if (closeHungDialogs()) execFileSync('sleep', ['1.5']);
   fs.mkdirSync('e2e-shots', {recursive: true});
   const file = `e2e-shots/${name}.png`;
   fs.writeFileSync(file, execFileSync('adb', ['exec-out', 'screencap', '-p'], {maxBuffer: 64 << 20}));
@@ -245,6 +255,10 @@ function checkProviderLinks(when) {
 // Whether the app is the activity in front, running (resumed).
 const inFront = () => new RegExp(`(topResumedActivity|mResumedActivity)=[^\\n]*${PACKAGE.replace(/\./g, '\\.')}`)
   .test(quiet(() => shell('dumpsys activity activities')));
+// The activity in front, as Android names it (the app's page is "com.railtrack.app/.MainActivity"), or '' if it
+// cannot be told.
+const frontActivity = () => (quiet(() => shell('dumpsys activity activities'))
+  .match(/(?:topResumedActivity|mResumedActivity)=ActivityRecord\{\S+ \S+ ([^\s}]+)/) || [])[1] || '';
 // A GPS fix on the emulator, with the speed the phone is going at (km/h; the emulator takes knots, after the altitude
 // and the number of satellites). Without a speed the emulator gives every fix a speed of 0, and the app goes by the
 // GPS's own speed: a journey here was a standstill to it, but for a chance fix that came without a speed (the speed
@@ -321,8 +335,10 @@ async function clockCheck(page, label) {
 // A finger on the page: a tap on an element's middle, or a slide along the sizes slider from one share of it to
 // another (the slider lies across the clock, so down the screen while the clock is turned).
 async function tap(page, selector) {
-  const [x, y] = await page.run(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];`);
+  const [x, y, width, height] = await page.run(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2, innerWidth, innerHeight];`);
+  // A tap off the screen touches nothing, and the check after it fails for that: said here, with where it was.
+  if (x < 0 || y < 0 || x > width || y > height) log('tap:', selector, 'is off the screen, at', Math.round(x), Math.round(y));
   await page.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
   await page.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await sleep(400);
@@ -1006,6 +1022,8 @@ async function main() {
       .then(read => { window.bpcSample = {read}; }, e => { window.bpcSample = {error: (e.code || '') + ' ' + e.message}; });
     return true;`);
   for (let wait = 0; wait < 120 && !await page.run(`return !!window.bpcSample;`); wait++) await sleep(1000);
+  // Reading is hard work for the emulator: the home screen hung through it once ("Pixel Launcher isn't responding").
+  closeHungDialogs();
   const sample = await page.run(`const s = window.bpcSample;
     return s && s.read ? {found: readBpc(s.read), rows: bpcRows(s.read).map(r => r.text), read: {width: s.read.width, height: s.read.height,
       lines: s.read.lines.map(({text, box, corners}) => ({text, box, corners})), codes: s.read.codes}} : s;`);
@@ -1033,6 +1051,8 @@ async function main() {
     await page.run(`document.getElementById('td-bpc').scrollIntoView({block: 'center'}); return true;`);
     await settledShot('bpc-filled');
   }
+  // Back to the page's top, where its Back button is (and the ☰ button, once back): taps off the screen touch nothing.
+  await page.run(`window.scrollTo(0, 0); return true;`);
   await tap(page, '#back-train');
   await sleep(500);
   // Station locations: a station moved by a pasted location, listed as changed, and put back at the list's location.
@@ -1104,16 +1124,18 @@ async function main() {
 
   // ---- "Scan BPC" opens Google's document scanner, a part of Google Play services that it downloads the first time
   // (this emulator may not get it), or says why it did not; Back from the scanner says no page was scanned, and the
-  // app carries on either way.
+  // app carries on either way. The scanner is told by the activity in front, not by the window with the keys: that
+  // stayed a hung home screen's once, with the app in front. The app may wait for the scanner's download for up to
+  // 3 minutes before it answers.
   await openFromMenu('train');
   await page.run(`document.getElementById('bpc-scan').scrollIntoView({block: 'center'}); return true;`);
   await tap(page, '#bpc-scan');
   let scanner = '', scanSaid = '';
-  for (let wait = 0; wait < 60; wait++) {
+  for (const until = Date.now() + 240000; Date.now() < until;) {
     await sleep(1000);
-    const front = keyWindow();
-    if (front && !front.includes(PACKAGE + '/')) {
-      if (!scanner) { scanner = front; await settledShot('bpc-scanner'); }
+    const front = frontActivity();
+    if (front && front !== `${PACKAGE}/.MainActivity`) {
+      if (!scanner) { scanner = front; log('Scan BPC: in front now:', front); await settledShot('bpc-scanner'); }
       shell('input keyevent 4');
       await sleep(1500);
       continue;
@@ -1122,8 +1144,13 @@ async function main() {
     if (!/^Scan the whole BPC/.test(scanSaid)) break;
   }
   log('Scan BPC: the scanner', scanner || '(not seen)', '| then the page said:', scanSaid);
-  check(inFront() && /^(No page was scanned\.|The scanner did not open \(.+\)\. It needs Google Play services, and the internet the first time\.)$/.test(scanSaid),
-    'Scan BPC opens the scanner or says why not, and the app carries on', JSON.stringify({scanner, scanSaid}));
+  await settledShot('bpc-scan-answer');
+  const SCAN_ANSWER = new RegExp('^(No page was scanned\\.' +
+    '|The scanner did not open \\(.+\\)\\. It needs Google Play services, and the internet the first time\\.' +
+    '|The BPC scanner is still being downloaded by Google Play services\\. Please try again in a minute, with the internet on\\.' +
+    '|Google Play services could not (download|get) the BPC scanner(: .+)?\\. Please turn on the internet and try again\\.)$');
+  check(inFront() && SCAN_ANSWER.test(scanSaid), 'Scan BPC opens the scanner or says why not, and the app carries on',
+    JSON.stringify({scanner, scanSaid}));
   page.close();
 }
 
