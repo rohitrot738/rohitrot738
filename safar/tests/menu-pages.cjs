@@ -156,8 +156,8 @@ module.exports = async () => {
   // The speed dial keeps its dark face in every theme, so its number keeps its own light colour: on a light theme the
   // page's dark text vanished on it.
   assert.match(html, /\.speedo\{[^}]*color:#e2e8f0/);
-  // A box shows its edge on a light theme too (white boxes on white cards).
-  assert.match(html, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select\{border:1px solid var\(--muted\)\}/);
+  // A box shows its edge on a light theme too (white boxes on white cards), a box of several lines too.
+  assert.match(html, /input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select,textarea\{border:1px solid var\(--muted\)\}/);
   assert.match(html, /body\.clockmode::before\{[^}]*background:#0f172a\}/);
 
   // ---- Update: the version installed, and a check made now; the Android side offers the download or the install as it

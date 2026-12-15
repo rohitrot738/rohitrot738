@@ -1,14 +1,15 @@
 // Train details (the guard's form: the train, its brake power certificate, load and brakes, and the crew), at the top
 // of the CSV; and remarks, why the train stopped, chosen from a dropdown, for the stop in progress and for each halt
 // in the log.
-const {assert, html, setup, lineText, clockTime, fix, flush, stationFetcher, glide, LOG_HEAD, csvParts} = require('./helpers.cjs');
+const {fs, assert, SAFAR, html, setup, lineText, clockTime, fix, flush, stationFetcher, read, glide, LOG_HEAD, csvParts} = require('./helpers.cjs');
+const path = require('path');
 
 // The form's fields, each by its box (td-<key>) and its name in the CSV: the train's own in the order the user asked
 // for (the page's, and the CSV's two tables'), then the crew's.
 const FIELDS = [['date', 'Date'], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'], ['locodue', 'Loco Due'],
   ['bpc', 'OPRS/BPC No'], ['bpcfrom', 'BPC Issued From'], ['issued', 'Issue Date'], ['validity', 'Validity'], ['load', 'Load'],
   ['commodity', 'Commodity'], ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'], ['bp', 'BP percentage'], ['bmbs', 'BMBS'],
-  ['bptype', 'BP Type'], ['speed', 'Speed'], ['gdr', 'GDR'], ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
+  ['bptype', 'BP Type'], ['speed', 'Speed'], ['gdrdate', 'GDR Date'], ['gdr', 'GDR'], ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
   ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
   ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
   ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
@@ -21,13 +22,16 @@ module.exports = async () => {
   const boxesOf = app => FIELDS.map(([key]) => app.elements['td-' + key].value);
   const emptyForm = FIELDS.map(([key]) => key === 'date' ? today : '');
 
-  // ---- The page: from the menu and from the main screen, each field a name beside its box; three of them dates.
-  for (const [key] of FIELDS) assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><input id="td-${key}"`), key);
-  for (const key of ['date', 'issued', 'locodue']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
+  // ---- The page: from the menu and from the main screen, each field a name beside its box; four of them dates. The
+  // GDR's place, a box of as many lines as its words take, has its list of stations and sidings under it.
+  for (const [key] of FIELDS)
+    assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><${key === 'gdr' ? 'textarea' : 'input'} id="td-${key}"`), key);
+  for (const key of ['date', 'issued', 'locodue', 'gdrdate']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
+  assert.match(html, /<label for="td-gdrdate">GDR Date<\/label><input id="td-gdrdate" type="date">\n  <label for="td-gdr">GDR Station\/Siding<\/label><textarea id="td-gdr" rows="1" [^>]*><\/textarea>\n  <div class="suggest" id="td-gdr-options"><\/div>/);
   // The page has the train's own fields in the order of the CSV's two tables (the user's): Loco Due under Loco Shed,
   // BPC Issued From under OPRS/BPC No.
   const crewKey = /^(lp|alp|guard)-|^vhf$/;
-  assert.deepEqual([...html.matchAll(/<input id="td-([a-z-]+)"/g)].map(m => m[1]).filter(key => !crewKey.test(key)),
+  assert.deepEqual([...html.matchAll(/<(?:input|textarea) id="td-([a-z-]+)"/g)].map(m => m[1]).filter(key => !crewKey.test(key)),
     FIELDS.map(([key]) => key).filter(key => !crewKey.test(key)));
   const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
   await flush();
@@ -48,7 +52,7 @@ module.exports = async () => {
   assert.equal(el('td-trainno').value, ' 12345  UP ');  // not changed under the fingers
   el('td-save').onclick();
   assert.equal(el('td-trainno').value, '12345 UP');
-  const dates = {date: '2026-12-12', issued: '2026-12-06', locodue: '2026-12-20'};
+  const dates = {date: '2026-12-12', issued: '2026-12-06', locodue: '2026-12-20', gdrdate: '2026-12-14'};
   const filled = Object.fromEntries(FIELDS.map(([key], i) => [key, dates[key] || `${key} ${i}`]));
   for (const [key] of FIELDS) el('td-' + key).value = filled[key];
   el('td-vhf').oninput();
@@ -83,7 +87,8 @@ module.exports = async () => {
     [false, emptyForm, 'Emptied: fill in the next train.']);
 
   // ---- The CSV: the train details first. The train's own, twenty, are two tables side by side, ten in each: a row for
-  // each field, its name and beside it what was filled in (a date as 12/12/2026; one not filled in, an empty cell),
+  // each field, its name and beside it what was filled in (a date as 12/12/2026; one not filled in, an empty cell; the
+  // GDR its date and its place, in one cell),
   // then an empty column and the other table's. Beside them, after another empty column, a third table, of the crew:
   // for the Loco Pilot (Name, H/Q, ID, CUG), the Assistant Loco Pilot (the same), the Previous Guard (Name, H/Q, ID)
   // and the radio (VHF) in turn, a line of the fields' names and under it a line of what was filled in. Then an empty line,
@@ -94,7 +99,7 @@ module.exports = async () => {
     {name: 'Native Station', id: 'NAT', source: 'DataMeet + project fallback', near: 40, type: 'pass', t: Date.UTC(2026, 10, 13, 5, 0)},
     {name: 'Halt', id: 'HLT', source: 'OpenStreetMap', near: 60, type: 'halt', arr: Date.UTC(2026, 10, 13, 5, 10), dep: Date.UTC(2026, 10, 13, 5, 12), remark: 'ACP'}];
   const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', locodue: '2026-12-20', validity: '06/12/2026 to 09/01/2027',
-    'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
+    gdrdate: '2026-12-14', gdr: 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
   const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
     [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
   const tables = [
@@ -105,7 +110,7 @@ module.exports = async () => {
     'Loco Due,"20/12/2026",,BMBS,',
     'OPRS/BPC No,,,BP Type,',
     'BPC Issued From,,,Speed,',
-    'Issue Date,"06/12/2026",,GDR,',
+    'Issue Date,"06/12/2026",,GDR,"14/12/2026, PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR"',
     'Validity,"06/12/2026 to 09/01/2027",,Last Vehicle,',
     'Load,,,Sign ON,'];
   const crew = [
@@ -128,10 +133,15 @@ module.exports = async () => {
     'Load,,,Sign ON,']);
   const entries = ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
   assert.deepEqual(withDetails.context.logCsv().split('\n'), [...details, '', LOG_HEAD, ...entries]);
-  // Every field of the form is in it, once.
-  const named = [...tables.flatMap(row => row.split(',').filter((cell, i) => i % 3 === 0)),
+  // Every field of the form is in it, once (the GDR's date in the GDR's row).
+  const named = [...noDetails.slice(0, tables.length).flatMap(row => row.split(',').filter((cell, i) => i % 3 === 0 && i < 6)),
     ...crew.filter((row, i) => i % 2 === 0).flatMap(row => row.split(','))];
-  assert.deepEqual(named.sort(), FIELDS.map(([, label]) => label).sort());
+  assert.deepEqual(named.sort(), FIELDS.filter(([key]) => key !== 'gdrdate').map(([, label]) => label).sort());
+  // The GDR with only its date, or only its place.
+  for (const [gdrOnly, cell] of [[{gdrdate: '2026-12-14'}, '"14/12/2026"'], [{gdr: 'MY OWN SIDING'}, '"MY OWN SIDING"']]) {
+    const one = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify(gdrOnly)]]);
+    assert.equal(one.context.logCsv().split('\n')[7], `Issue Date,,,GDR,${cell},,`);
+  }
   const without = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify(trip)]]);
   assert.deepEqual(without.context.logCsv().split('\n'), [...noDetails, '', LOG_HEAD, ...entries]);
   const detailsOnly = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify(someDetails)]]);
@@ -150,6 +160,146 @@ module.exports = async () => {
   assert.deepEqual(csvParts(codes.context.logCsv()).rows.map(row => row.split(',').slice(0, 3)),
     [['"Ranjangaon Road"', '"RNJD"', 'pass'], ['"Wagah"', '""', 'pass'], ['"My Halt"', '""', 'pass'], ['"On the way"', '""', 'halt']]);
   assert.doesNotMatch(codes.context.logCsv(), /OpenStreetMap|Added by you|GPS|OSM:|MY:/);
+
+  // ---- The GDR's place: a station or a siding anywhere on Indian Railways, picked by code or name from IR's list of
+  // codes (ir-codes.json, fetched once, as the box is first used) and from the app's own stations that the list does
+  // not have, or written in as it is. The list: the code itself first, then codes starting with what was typed, names
+  // starting with it, names with it in them, names with each word typed in them; IR's own with their zone. A place
+  // picked goes in the box and is kept.
+  const IR = [['AACS', 'M/S AMLAI COLLIERY SDG, AMLAI', 'SECR'], ['DDU', 'PT.DEEN DAYAL UPADHYAYA JN.', 'ECR'],
+    ['DDUX', 'TEST SIDING NEAR DDU'], ['KUR', 'ADB COAL HANDLING PLANT'], ['KUR', 'KHURDA ROAD JN.', 'ECoR'],
+    ['NAT', 'NATIVE STATION', 'NR'], 'junk', [7, 'X'], ['ODD']];
+  let irAsked = 0, irFails = 0;
+  const gdrFetch = async url => {
+    if (url === 'ir-codes.json') {
+      irAsked++;
+      if (irFails-- > 0) throw new Error('offline');
+      return {ok: true, json: async () => IR};
+    }
+    return stationFetcher([['NAT', 'Native Station', 28, 77], ['ZZZ', 'Zed Halt', 28.2, 77]],
+      [['OSM:1', 'Osm Siding', 26, 80], ['OSM:7', 'Native Station', 28.003, 77, 'NAT']])(url);
+  };
+  const mineKept = ['safar-my-stations', JSON.stringify([{id: 'MY:x1', name: 'My Ballast Siding', lat: 27, lon: 78}])];
+  const gdrApp = setup(gdrFetch, [mineKept]);
+  await flush();
+  const g = gdrApp.elements, places = () => g['td-gdr-options'].children.map(option => option.textContent);
+  const type = async text => { g['td-gdr'].value = text; g['td-gdr'].oninput(); await flush(); };
+  assert.equal(irAsked, 0);                            // not before it is wanted
+  g['td-gdr'].onfocus();
+  g['td-gdr'].onfocus();
+  await flush();
+  assert.equal(irAsked, 1);
+  await type('ddu');
+  assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'TEST SIDING NEAR DDU (DDUX)']);
+  assert.equal(JSON.parse(gdrApp.store.get('safar-train-details')).gdr, 'ddu');   // kept as it is typed
+  g['td-gdr-options'].children[0].onclick();
+  assert.deepEqual([g['td-gdr'].value, places(), JSON.parse(gdrApp.store.get('safar-train-details')).gdr],
+    ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', [], 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
+  // The box as tall as its words, the name and its zone whole, on the page: as a place is picked, as it is typed, as
+  // the page opens. Not while the page is hidden (no size then).
+  const box = g['td-gdr'], tall = () => box.style.height;
+  assert.equal(tall(), undefined);                    // a hidden page: left as it is
+  Object.assign(box, {offsetParent: {}, scrollHeight: 64, offsetHeight: 42, clientHeight: 40});
+  g['td-gdr-options'].children = [];
+  await type('ddu');
+  assert.equal(tall(), '66px');                       // the words' height and the border's
+  box.scrollHeight = 88;
+  g['td-gdr-options'].children[0].onclick();
+  assert.equal(tall(), '90px');
+  box.scrollHeight = 40;
+  g['menu-train'].onclick();
+  assert.deepEqual([tall(), box.value], ['42px', 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
+  box.offsetParent = null;
+  box.scrollHeight = 500;
+  await type('pt');
+  assert.equal(tall(), '42px');
+  // One line of words: Enter ends it, as Done does (the keyboard closes), and does not go in; a line break pasted in
+  // is a space.
+  let blurred = 0, kept = 0;
+  box.blur = () => blurred++;
+  const key = name => ({key: name, preventDefault() { kept++; }});
+  box.onkeydown(key('Enter'));
+  box.onkeydown(key('D'));
+  assert.deepEqual([kept, blurred], [1, 1]);
+  await type('DDU\n');
+  assert.deepEqual([box.value, blurred, JSON.parse(gdrApp.store.get('safar-train-details')).gdr], ['DDU', 2, 'DDU']);
+  await type('PT.DEEN\r\n  DAYAL\n');
+  assert.deepEqual([box.value, blurred], ['PT.DEEN DAYAL', 3]);
+  await type('pt  deen ');                            // spaces as typed, without a line break, are left alone
+  assert.deepEqual([box.value, blurred], ['pt  deen ', 3]);
+  await type('pt deen');
+  assert.deepEqual(places(), ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']);
+  await type(' amlai  sdg');
+  assert.deepEqual(places(), ['M/S AMLAI COLLIERY SDG, AMLAI (AACS), SECR']);
+  await type('m/s.amlai');                             // written "M/S." as often as "M/S"
+  assert.deepEqual(places(), ['M/S AMLAI COLLIERY SDG, AMLAI (AACS), SECR']);
+  await type('KUR');                                   // a code the list gives two names: both
+  assert.deepEqual(places(), ['KHURDA ROAD JN. (KUR), ECoR', 'ADB COAL HANDLING PLANT (KUR)']);
+  // The app's own stations that the list does not have: a catalog station of another code, OpenStreetMap's without a
+  // code, the user's own. A station the list has (NAT), and OpenStreetMap's copy of it, are listed once, as the list's.
+  await type('nat');
+  assert.deepEqual(places(), ['NATIVE STATION (NAT), NR']);
+  await type('siding');
+  assert.deepEqual(places(), ['Osm Siding', 'My Ballast Siding — added by you', 'TEST SIDING NEAR DDU (DDUX)']);
+  await type('zz');
+  assert.deepEqual(places(), ['Zed Halt (ZZZ)']);
+  // Nothing typed, or nothing found: no list; what is written is kept all the same.
+  await type('  ');
+  assert.deepEqual(places(), []);
+  await type('Ballast siding near KM 412');
+  assert.deepEqual([places(), JSON.parse(gdrApp.store.get('safar-train-details')).gdr], [[], 'Ballast siding near KM 412']);
+  g['td-gdr-options'].children = [{}];                // "Empty the form" empties the list too
+  g['td-clear'].onclick();
+  assert.deepEqual([g['td-gdr'].value, g['td-gdrdate'].value, places()], ['', '', []]);
+  // Typed before the list is there: the app's stations at once, then the list's too once it has come. A list that
+  // did not come is asked for again the next time, the app's stations listed meanwhile.
+  irAsked = 0;
+  irFails = 1;
+  const early = setup(gdrFetch, [mineKept]);
+  await flush();
+  const e = early.elements, earlyPlaces = () => e['td-gdr-options'].children.map(option => option.textContent);
+  e['td-gdr'].value = 'z';
+  e['td-gdr'].oninput();
+  assert.deepEqual(earlyPlaces(), ['Zed Halt (ZZZ)']);
+  await flush();
+  assert.deepEqual([irAsked, earlyPlaces()], [1, ['Zed Halt (ZZZ)']]);
+  e['td-gdr'].value = 'ddu';
+  e['td-gdr'].oninput();
+  assert.deepEqual(earlyPlaces(), []);
+  await flush();
+  assert.deepEqual([irAsked, earlyPlaces()], [2, ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'TEST SIDING NEAR DDU (DDUX)']]);
+  // At most 40 places are listed.
+  const many = setup(async url => url === 'ir-codes.json'
+    ? {ok: true, json: async () => Array.from({length: 60}, (_, i) => [`S${i}`, `SIDING ${i}`])}
+    : stationFetcher([['NAT', 'Native Station', 28, 77]])(url));
+  await flush();
+  many.elements['td-gdr'].onfocus();
+  await flush();
+  many.elements['td-gdr'].value = 'siding';
+  many.elements['td-gdr'].oninput();
+  assert.equal(many.elements['td-gdr-options'].children.length, 40);
+  // The list as shipped (scripts/build_www.sh puts it in the app): IR's codes, each [code, name] or [code, name,
+  // zone], in the order of their codes; the page finds a station and a siding in it.
+  const shipped = read('ir-codes.json');
+  assert.ok(shipped.length > 13000, String(shipped.length));
+  for (const entry of shipped) {
+    assert.ok(Array.isArray(entry) && (entry.length === 2 || (entry.length === 3 && /^[A-Za-z]{2,4}$/.test(entry[2]))) &&
+      /^[A-Z][A-Z0-9]{0,5}$/.test(entry[0]) && typeof entry[1] === 'string' && entry[1] === entry[1].trim() && entry[1] !== '', JSON.stringify(entry));
+  }
+  const shippedCodes = shipped.map(entry => entry[0]);
+  assert.deepEqual(shippedCodes, [...shippedCodes].sort());
+  assert.match(fs.readFileSync(path.join(SAFAR, '..', 'scripts', 'build_www.sh'), 'utf8'), /\ncp [^\n]* safar\/ir-codes\.json [^\n]*www\/\n/);
+  const real = setup(async url => url === 'ir-codes.json' ? {ok: true, json: async () => shipped}
+    : stationFetcher([['NAT', 'Native Station', 28, 77]])(url));
+  await flush();
+  real.elements['td-gdr'].onfocus();
+  await flush();
+  for (const [typed, first] of [['ddu', ['PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR']],
+    ['amlai colliery', ['AMLAI COLLIERY SDG, AMLAI (ACLA), SECR', 'M/S AMLAI COLLIERY SDG, AMLAI (AACS), SECR']]]) {
+    real.elements['td-gdr'].value = typed;
+    real.elements['td-gdr'].oninput();
+    assert.deepEqual(real.elements['td-gdr-options'].children.slice(0, first.length).map(option => option.textContent), first, typed);
+  }
 
   // ---- Remarks. While the train stands, a dropdown is under the stop in progress. It opens a list of the remarks and
   // "Write your own"; a remark chosen from it is written, shown in the dropdown and marked in the list, and the list
