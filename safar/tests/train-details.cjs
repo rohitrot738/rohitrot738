@@ -80,9 +80,9 @@ module.exports = async () => {
 
   // ---- The CSV: the train details first. The train's own, twenty, are two tables side by side, ten in each: a row for
   // each field, its name and beside it what was filled in (a date as 12/12/2026; one not filled in, an empty cell),
-  // then an empty column and the other table's. Under them, after an empty line, a third table, of the crew: for the
-  // Loco Pilot (Name, H/Q, ID, CUG), the Assistant Loco Pilot (the same), the Previous Guard (Name, H/Q, ID) and the
-  // radio (VHF) in turn, a line of the fields' names and under it a line of what was filled in. Then an empty line,
+  // then an empty column and the other table's. Beside them, after another empty column, a third table, of the crew:
+  // for the Loco Pilot (Name, H/Q, ID, CUG), the Assistant Loco Pilot (the same), the Previous Guard (Name, H/Q, ID)
+  // and the radio (VHF) in turn, a line of the fields' names and under it a line of what was filled in. Then an empty line,
   // and the log: a line of its column names, and a row for each entry. A station is named with its code, and where its
   // data came from is not written. With nothing filled in, the names and empty cells; with the log empty, its names
   // alone.
@@ -109,7 +109,19 @@ module.exports = async () => {
     'Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG', ',,,',
     'Previous Guard Name,Previous Guard H/Q,Previous Guard ID', ',,',
     'VHF', '"5"'];
-  const details = [...tables, '', ...crew], noDetails = details.map(row => row.replace(/"(?:[^"]|"")*"/g, ''));
+  const details = tables.map((row, i) => i < crew.length ? `${row},,${crew[i]}` : row);
+  const noDetails = details.map(row => row.replace(/"(?:[^"]|"")*"/g, ''));
+  assert.deepEqual(noDetails, [
+    'Date,,,Ex,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
+    'Train No,,,Tonnage (T),,,,,,',
+    'Engine No,,,BP percentage,,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
+    'Loco Shed,,,BMBS,,,,,,',
+    'OPRS/BPC No,,,BP Type,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
+    'Issue Date,,,Speed,,,,,',
+    'Validity,,,GDR,,,VHF',
+    'BPC Issued From,,,Last Vehicle,,,',
+    'Load,,,Sign ON,',
+    'Commodity,,,Loco Due,']);
   const entries = ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
   assert.deepEqual(withDetails.context.logCsv().split('\n'), [...details, '', LOG_HEAD, ...entries]);
   // Every field of the form is in it, once.
@@ -123,7 +135,7 @@ module.exports = async () => {
   assert.deepEqual(setup(stationFetcher([['NAT', 'Native Station', 28, 77]])).context.logCsv().split('\n'), [...noDetails, '', LOG_HEAD]);
   // What was filled in with a comma or quotes in it stays in its own cell.
   const awkward = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify({ex: 'DDU, "yard" 2'})]]);
-  assert.equal(awkward.context.logCsv().split('\n')[0], 'Date,,,Ex,"DDU, ""yard"" 2"');
+  assert.equal(awkward.context.logCsv().split('\n')[0], 'Date,,,Ex,"DDU, ""yard"" 2",,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG');
   // The station's code: an OpenStreetMap station's own when it has one, never the app's names for its stations
   // (OSM:..., MY:...); a stop on the way has none.
   const codes = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify([

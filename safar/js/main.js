@@ -97,8 +97,8 @@ function csvTime(t) {
   const d = new Date(t), two = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
-// The train details first (trainDetailsCsv: the train's in two tables side by side, and under them a table of the
-// crew). Then an empty line, and the journey log: a line of its column names, then a row for each entry. A station is
+// The train details first (trainDetailsCsv: three tables side by side, the train's in two and the crew's in the
+// third). Then an empty line, and the journey log: a line of its column names, then a row for each entry. A station is
 // named with its code (none for a stop on the way); where its data came from is not written.
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];

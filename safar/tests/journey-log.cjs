@@ -119,15 +119,21 @@ module.exports = async () => {
   assert.equal(savedFiles.length, 1);
   assert.match(savedFiles[0].name, /^train-log-\d{4}-\d{2}-\d{2}-\d{4}\.csv$/);
   assert.equal(savedFiles[0].mimeType, 'text/csv');
-  // The train details come first (none filled in here: their names, with empty cells): the train's in two tables side
-  // by side, ten rows; after an empty line the crew's table, a line of names and one of empty cells for the Loco Pilot,
-  // the Assistant Loco Pilot, the Previous Guard and the radio in turn. Then an empty line, and the log, where a
-  // station's data came from is not written.
-  const csvTop = csvParts(savedFiles[0].text).top;
-  assert.deepEqual([csvTop.length, csvTop[0], csvTop[9]], [20, 'Date,,,Ex,', 'Commodity,,,Loco Due,']);
-  assert.deepEqual(csvTop.slice(10), ['', 'Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG', ',,,',
-    'Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG', ',,,',
-    'Previous Guard Name,Previous Guard H/Q,Previous Guard ID', ',,', 'VHF', '', '']);
+  // The train details come first (none filled in here: their names, with empty cells), in three tables side by side:
+  // the train's in two, ten rows, and the crew's in the third, a line of names and one of empty cells for the Loco
+  // Pilot, the Assistant Loco Pilot, the Previous Guard and the radio in turn. Then an empty line, and the log, where
+  // a station's data came from is not written.
+  assert.deepEqual(csvParts(savedFiles[0].text).top, [
+    'Date,,,Ex,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
+    'Train No,,,Tonnage (T),,,,,,',
+    'Engine No,,,BP percentage,,,Assistant Loco Pilot Name,Assistant Loco Pilot H/Q,Assistant Loco Pilot ID,ALP CUG',
+    'Loco Shed,,,BMBS,,,,,,',
+    'OPRS/BPC No,,,BP Type,,,Previous Guard Name,Previous Guard H/Q,Previous Guard ID',
+    'Issue Date,,,Speed,,,,,',
+    'Validity,,,GDR,,,VHF',
+    'BPC Issued From,,,Last Vehicle,,,',
+    'Load,,,Sign ON,',
+    'Commodity,,,Loco Due,', '']);
   assert.deepEqual(csvParts(savedFiles[0].text).rows, ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
     '"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""']);
   assert.equal(csvApp.elements['csv-status'].hidden, false);
