@@ -345,7 +345,7 @@ $('remark-sheet').hidden = true;
 $('stop-remark').hidden = true;
 $('clock-remark').hidden = true;
 
-// A box filled from the BPC (bpc.js) is marked until it is changed.
+// A box filled by a scan (scan.js) is marked until it is changed.
 for (const {key} of TRAIN_FIELDS) $('td-' + key).oninput = () => { $('td-' + key).className = ''; saveTrainDetails(); };
 // The GDR's place: kept as it is typed, like any box, with the stations and sidings for it listed under it; the list
 // of codes is fetched as the box is first used, and the list shown again once it is there.

@@ -576,6 +576,46 @@ const BPC_SAMPLE = `
 const BPC_FOUND = {trainno: 'TEST-RAKE-121212', engine: '31234', bpc: '50001234567', bpcfrom: 'TEST/ABC-YARD/XYZ/ECR',
   issued: '2026-10-03', validity: '03/10/2026 to 07/11/2026', load: '48 BOXNHL', bp: '100%', bmbs: '16.67%', bptype: 'Twin',
   last: 'ECR 31059259216 BVCM'};
+// CMS's sign-on screen for Scan LP/ALP, drawn in the page as a photo of it is: white letters on blue, the box saying
+// the guard is signed in, with its list of associated crew, made up and marked as a test sample, turned a little.
+// CREW_FOUND is what the page must make of it.
+const CREW_SAMPLE = `
+  const canvas = document.createElement('canvas');
+  canvas.width = 1240;
+  canvas.height = 900;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#1e3a8a';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.translate(620, 450);
+  g.rotate(-1.5 * Math.PI / 180);
+  g.translate(-620, -450);
+  g.fillStyle = '#2f6fd1';
+  g.fillRect(40, 40, 1160, 820);
+  g.strokeStyle = '#fff';
+  g.lineWidth = 6;
+  g.strokeRect(40, 40, 1160, 820);
+  const write = (x, y, text, size, color = '#fff', align = 'center') => {
+    g.font = 'bold ' + size + 'px sans-serif';
+    g.fillStyle = color;
+    g.textAlign = align;
+    g.fillText(text, x, y);
+  };
+  write(70, 95, 'TEST SAMPLE - NOT A REAL SIGN-ON', 24, '#fde047', 'left');
+  write(600, 170, 'You have been signed in', 52);
+  g.fillStyle = '#fff';
+  g.fillRect(990, 120, 190, 60);
+  write(1085, 162, 'Hold Page', 30, '#111');
+  write(620, 230, 'LIST OF ASSOCIATED CREW -', 32);
+  write(620, 278, 'RAM KUMAR II (DFC)(XYZ1234) - LPG (919876543210)', 32);
+  write(620, 326, 'SHYAM SUNDAR(DFC)(XYZ5678) - SALP (919123456789)', 32);
+  g.fillStyle = '#cbd5e1';
+  g.fillRect(100, 360, 1040, 340);
+  write(620, 770, 'Welcome In Crew Management System', 36);
+  write(620, 820, 'WE WISH YOU A SAFE JOURNEY', 36);
+  return canvas.toDataURL('image/png');
+`;
+const CREW_FOUND = {'lp-name': 'RAM KUMAR II', 'lp-hq': 'XYZ', 'lp-id': 'XYZ1234', 'lp-cug': '9876543210',
+  'alp-name': 'SHYAM SUNDAR', 'alp-hq': 'XYZ', 'alp-id': 'XYZ5678', 'alp-cug': '9123456789'};
 
 // Whether the built app still starts EmojiCompat (its manifest names the initializer), read with aapt2.
 function emojiCompatInManifest() {
@@ -1063,7 +1103,7 @@ async function main() {
     const wrong = Object.keys({...BPC_FOUND, ...sample.found}).filter(key => sample.found[key] !== BPC_FOUND[key])
       .map(key => `${key}: ${sample.found[key]} (not ${BPC_FOUND[key]})`);
     check(!wrong.length, 'Scan BPC makes the train details out of what the reader read', wrong.join('; '));
-    await page.run(`showBpcReview(readBpc(window.bpcSample.read)); document.getElementById('bpc-card').scrollIntoView({block: 'start'}); return true;`);
+    await page.run(`bpcScan.show(readBpc(window.bpcSample.read)); document.getElementById('bpc-card').scrollIntoView({block: 'start'}); return true;`);
     await settledShot('bpc-review');
     await page.run(`document.getElementById('bpc-fill').scrollIntoView({block: 'center'}); return true;`);
     await tap(page, '#bpc-fill');
@@ -1076,6 +1116,41 @@ async function main() {
       filled.kept === BPC_FOUND.bpc, '"Fill in" fills the ticked boxes from the BPC, marked, and keeps them', JSON.stringify(filled));
     await page.run(`document.getElementById('td-bpc').scrollIntoView({block: 'center'}); return true;`);
     await settledShot('bpc-filled');
+  }
+  // Scan LP/ALP, in the app only: the reader reads the made-up CMS sign-on screen drawn in the page, and the page makes
+  // the Loco Pilot's and the Assistant Loco Pilot's details out of it; they are listed with a tick each, and "Fill in"
+  // fills their boxes, marked.
+  const crewOffered = await page.run(`return !document.getElementById('crew-card').hidden;`);
+  check(crewOffered, 'Train details offers "Scan LP/ALP" in the app');
+  await page.run(`window.crewSample = null;
+    nativePlugin('SafarScan').read({image: (() => { ${CREW_SAMPLE} })()})
+      .then(read => { window.crewSample = {read}; }, e => { window.crewSample = {error: (e.code || '') + ' ' + e.message}; });
+    return true;`);
+  for (let wait = 0; wait < 120 && !await page.run(`return !!window.crewSample;`); wait++) await sleep(1000);
+  closeHungDialogs();
+  const crewRead = await page.run(`const s = window.crewSample;
+    return s && s.read ? {found: readCrew(s.read), rows: bpcRows(s.read).map(r => r.text)} : s;`);
+  check(!!crewRead?.found, 'the reader reads a CMS sign-on screen on the phone', crewRead ? crewRead.error : 'no answer in 2 minutes');
+  if (crewRead?.found) {
+    // What ML Kit read, as the page gets it: for the page's own tests.
+    log('CMS sample in rows:', crewRead.rows.join(' / '));
+    const wrong = Object.keys({...CREW_FOUND, ...crewRead.found}).filter(key => crewRead.found[key] !== CREW_FOUND[key])
+      .map(key => `${key}: ${crewRead.found[key]} (not ${CREW_FOUND[key]})`);
+    check(!wrong.length, 'Scan LP/ALP makes the crew details out of what the reader read', wrong.join('; '));
+    await page.run(`crewScan.show(readCrew(window.crewSample.read)); document.getElementById('crew-card').scrollIntoView({block: 'start'}); return true;`);
+    await settledShot('crew-review');
+    await page.run(`document.getElementById('crew-fill').scrollIntoView({block: 'center'}); return true;`);
+    await tap(page, '#crew-fill');
+    const crewFilled = await page.run(`const box = key => [document.getElementById('td-' + key).value, document.getElementById('td-' + key).className];
+      const kept = JSON.parse(localStorage.getItem('safar-train-details') || '{}');
+      return {said: document.getElementById('crew-status').textContent, review: document.getElementById('crew-review').hidden,
+        name: box('lp-name'), cug: box('alp-cug'), kept: [kept['lp-id'], kept['alp-name']]};`);
+    check(crewFilled.review && /^Filled in \d+ boxes from the CMS screen, marked yellow/.test(crewFilled.said) &&
+      crewFilled.name.join() === `${crewRead.found['lp-name']},from-cms` && crewFilled.cug.join() === `${crewRead.found['alp-cug']},from-cms` &&
+      crewFilled.kept.join() === `${crewRead.found['lp-id']},${crewRead.found['alp-name']}`,
+      '"Fill in" fills the Loco Pilot\'s and the Assistant Loco Pilot\'s boxes, marked, and keeps them', JSON.stringify(crewFilled));
+    await page.run(`document.getElementById('td-lp-name').scrollIntoView({block: 'start'}); return true;`);
+    await settledShot('crew-filled');
   }
   // Back to the page's top, where its Back button is (and the ☰ button, once back): taps off the screen touch nothing.
   await page.run(`window.scrollTo(0, 0); return true;`);
@@ -1173,8 +1248,8 @@ async function main() {
   await settledShot('bpc-scan-answer');
   const SCAN_ANSWER = new RegExp('^(No page was scanned\\.' +
     '|The scanner did not open \\(.+\\)\\. It needs Google Play services, and the internet the first time\\.' +
-    '|The BPC scanner is still being downloaded by Google Play services\\. Please try again in a minute, with the internet on\\.' +
-    '|Google Play services could not (download|get) the BPC scanner(: .+)?\\. Please turn on the internet and try again\\.)$');
+    '|The scanner is still being downloaded by Google Play services\\. Please try again in a minute, with the internet on\\.' +
+    '|Google Play services could not (download|get) the scanner(: .+)?\\. Please turn on the internet and try again\\.)$');
   check(inFront() && SCAN_ANSWER.test(scanSaid), 'Scan BPC opens the scanner or says why not, and the app carries on',
     JSON.stringify({scanner, scanSaid}));
   page.close();

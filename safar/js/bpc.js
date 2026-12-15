@@ -1,8 +1,6 @@
-// The BPC scanner, on the Train details page. "Scan BPC" opens the phone's document scanner (the app's SafarScan:
-// Google's scanner takes the page and ML Kit reads it, both on the phone); readBpc makes the Brake Power
-// Certificate's details out of what was read, and they are shown with a tick each, for the guard to check before they
-// fill in the boxes. What the scanner answers: {width, height, lines: [{text, box: [left, top, right, bottom],
-// corners: [[x, y] x 4]}], codes: [{format, value}]}, the lines in no particular order; or {cancelled: true}.
+// The BPC scanner, on the Train details page: "Scan BPC", a card of scan.js, opens the phone's document scanner, and
+// readBpc makes the Brake Power Certificate's details out of what was read; they are shown with a tick each, for the
+// guard to check before they fill in the boxes.
 
 // The boxes a BPC can fill, in the page's order. Ticked at first: all but the BPC's own train number, which is often
 // the rake's name (ABC-RAKE-123456) rather than the train's.
@@ -66,7 +64,6 @@ function bpcDate(day, month, year) {
   if (date.getUTCFullYear() !== +year || date.getUTCMonth() !== +month - 1 || date.getUTCDate() !== +day) return null;
   return date.toISOString().slice(0, 10);
 }
-const dmy = iso => iso.split('-').reverse().join('/');
 const DATE = String.raw`(\d{1,2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(20\d\d)(?!\d)`;
 // A wagon of the list, as printed: owner, number, type (SECR 30000000001 BVZI 100); the owner and type as letters
 // (a reader's 0 in them made O), the type without the speeds after it.
@@ -184,93 +181,9 @@ function readBpc(read) {
   return found;
 }
 
-// The scan's answer, shown with a tick for each box it can fill and what the box has now, if something else.
-let bpcRead = null, bpcTicks = [];
-function bpcSay(text) {
-  $('bpc-status').textContent = text;
-  $('bpc-status').hidden = !text;
-}
-function showBpcReview(found) {
-  bpcRead = found;
-  const list = $('bpc-list');
-  list.replaceChildren();
-  bpcTicks = [];
-  for (const key of BPC_FIELDS.filter(k => found[k])) {
-    const field = TRAIN_FIELDS.find(f => f.key === key), shown = field.date ? dmy(found[key]) : found[key];
-    const now = String($('td-' + key).value || '').trim();
-    const item = document.createElement('label'), tick = document.createElement('input');
-    tick.type = 'checkbox';
-    tick.checked = !BPC_UNTICKED.includes(key);
-    const name = document.createElement('b'), what = document.createElement('span');
-    name.textContent = field.label;
-    what.textContent = shown;
-    item.append(tick, name, what);
-    if (key === 'trainno') {
-      const note = document.createElement('span');
-      note.className = 'note';
-      note.textContent = "The BPC's own: often the rake's name";
-      item.append(note);
-    }
-    if (now && now !== found[key]) {
-      const was = document.createElement('span');
-      was.className = 'note';
-      was.textContent = `Now: ${field.date ? dmy(now) : now}`;
-      item.append(was);
-    }
-    list.append(item);
-    bpcTicks.push({key, tick});
-  }
-  const missing = BPC_FIELDS.filter(k => !found[k]).map(k => TRAIN_FIELDS.find(f => f.key === k).label);
-  $('bpc-missing').textContent = missing.length ? `Not read on this BPC: ${missing.join(', ')}.` : '';
-  $('bpc-review').hidden = false;
-}
-function closeBpcReview() {
-  bpcRead = null;
-  bpcTicks = [];
-  $('bpc-review').hidden = true;
-}
-// The ticked ones go in their boxes, marked until changed, and are kept as the boxes are.
-function fillFromBpc() {
-  const filled = bpcTicks.filter(t => t.tick.checked);
-  for (const {key} of filled) {
-    const box = $('td-' + key);
-    box.value = bpcRead[key];
-    box.className = 'from-bpc';
-  }
-  closeBpcReview();
-  if (!filled.length) { bpcSay('Nothing was filled in.'); return; }
-  saveTrainDetails(true);
-  bpcSay(`Filled in ${filled.length} ${filled.length === 1 ? 'box' : 'boxes'} from the BPC, marked yellow. Please check them.`);
-}
-async function scanBpc() {
-  const scanner = nativePlugin('SafarScan');
-  if (!scanner?.scan || $('bpc-scan').disabled) return; // one scan at a time
-  closeBpcReview();
-  $('bpc-scan').disabled = true;
-  bpcSay('Scan the whole BPC, flat and in good light. The first time, Google Play services downloads the scanner: that needs the internet.');
-  try {
-    const read = await scanner.scan();
-    if (read?.cancelled) { bpcSay('No page was scanned.'); return; }
-    const found = readBpc(read);
-    if (!Object.keys(found).length) {
-      bpcSay('Nothing of a BPC could be read on that page. Please scan it again: the whole page, flat and sharp, in good light.');
-      return;
-    }
-    bpcSay('');
-    showBpcReview(found);
-  } catch (e) {
-    const why = e?.message || String(e);
-    bpcSay(e?.code === 'NO_SCANNER'
-      ? `The scanner did not open (${why}). It needs Google Play services, and the internet the first time.`
-      : e?.code === 'DOWNLOAD' ? why : `The BPC could not be read (${why}). Please try again.`);
-  } finally {
-    $('bpc-scan').disabled = false;
-  }
-}
-// Scanning is the app's: in a browser the page has no "Scan BPC". Asked when the page opens (main.js), not before.
-function showBpcCard() {
-  $('bpc-card').hidden = !nativePlugin('SafarScan');
-}
-$('bpc-scan').onclick = () => { scanBpc(); };
-$('bpc-fill').onclick = fillFromBpc;
-$('bpc-cancel').onclick = () => { closeBpcReview(); bpcSay(''); };
+// The card: "Scan BPC" and what it read, to tick (scan.js).
+const bpcScan = scanCard({id: 'bpc', fields: BPC_FIELDS, unticked: BPC_UNTICKED,
+  notes: {trainno: "The BPC's own: often the rake's name"}, read: readBpc, mark: 'from-bpc', words: {
+    ask: 'Scan the whole BPC, flat and in good light. The first time, Google Play services downloads the scanner: that needs the internet.',
+    nothing: 'Nothing of a BPC could be read on that page. Please scan it again: the whole page, flat and sharp, in good light.',
+    from: 'the BPC', here: 'this BPC', failed: 'The BPC'}});

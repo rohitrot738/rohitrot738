@@ -1,22 +1,7 @@
 // The BPC scanner on the Train details page: what is read on a Brake Power Certificate (readBpc), and the page's
 // "Scan BPC" with its list to tick. The pages here are made up, in the layouts of two real BPCs (a closed-circuit
 // rake's and a premium rake's), with other numbers and no names.
-const {assert, setup, flush, stationFetcher} = require('./helpers.cjs');
-
-// A page as the scanner reads it: rows of [x, text] cells at a height, the page slanted (each line's corners say
-// so), and the lines in no particular order, as ML Kit gives them, by blocks.
-function scanned(rows, {slope = 0.03, codes = []} = {}) {
-  const lines = [];
-  for (const [y, ...cells] of rows) {
-    for (const [x, text] of cells) {
-      const width = 13 * text.length, height = 28, top = y + slope * x, end = top + slope * width;
-      lines.push({text, box: [x, Math.round(Math.min(top, end)), x + width, Math.round(Math.max(top, end) + height)],
-        corners: [[x, top], [x + width, end], [x + width, end + height], [x, top + height]].map(p => p.map(Math.round))});
-    }
-  }
-  const order = lines.map((line, i) => [(i * 7919) % lines.length, line]).sort((p, q) => p[0] - q[0]);
-  return {width: 1654, height: 2339, lines: order.map(p => p[1]), codes};
-}
+const {assert, setup, flush, stationFetcher, scanned} = require('./helpers.cjs');
 
 // A closed-circuit rake's BPC (yellow, from a twin depot), its Hindi read as the Latin reader makes it out.
 const closedRows = [
