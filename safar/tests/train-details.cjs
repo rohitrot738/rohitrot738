@@ -1,0 +1,237 @@
+// Train details (the guard's form: the train, its brake power certificate, load and brakes, and the crew), put at the
+// top of the CSV; and remarks, why the train stopped, for the stop in progress and for each halt in the log.
+const {assert, html, setup, lineText, clockTime, fix, flush, stationFetcher, glide} = require('./helpers.cjs');
+
+// The form's fields in the order of the paper form, each by its box (td-<key>) and its name in the CSV.
+const FIELDS = [['date', 'Date'], ['trainno', 'Train No'], ['engine', 'Engine No'], ['shed', 'Loco Shed'], ['bpc', 'OPRS/BPC No'],
+  ['issued', 'Issue Date'], ['validity', 'Validity'], ['bpcfrom', 'BPC Issued From'], ['load', 'Load'], ['commodity', 'Commodity'],
+  ['ex', 'Ex'], ['tonnage', 'Tonnage (T)'], ['bp', 'BP percentage'], ['bmbs', 'BMBS'], ['bptype', 'BP Type'], ['speed', 'Speed'],
+  ['gdr', 'GDR'], ['last', 'Last Vehicle'], ['signon', 'Sign ON'],
+  ['lp-name', 'Loco Pilot Name'], ['lp-hq', 'Loco Pilot H/Q'], ['lp-id', 'Loco Pilot ID'],
+  ['alp-name', 'Assistant Loco Pilot Name'], ['alp-hq', 'Assistant Loco Pilot H/Q'], ['alp-id', 'Assistant Loco Pilot ID'],
+  ['guard-name', 'Previous Guard Name'], ['guard-hq', 'Previous Guard H/Q'], ['guard-id', 'Previous Guard ID'],
+  ['lp-cug', 'LP CUG'], ['alp-cug', 'ALP CUG'], ['vhf', 'VHF']];
+const REMARKS = ['Loop ON', 'Starter ON', 'Home Signal ON', 'Gate Signal ON', 'IBH ON', 'ACP', 'Advance Signal ON', 'Stopped by unknown reason'];
+
+module.exports = async () => {
+  const two = n => String(n).padStart(2, '0'), now = new Date();
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  const boxesOf = app => FIELDS.map(([key]) => app.elements['td-' + key].value);
+  const emptyForm = FIELDS.map(([key]) => key === 'date' ? today : '');
+
+  // ---- The page: from the menu and from the main screen, each field a name beside its box; two of them dates.
+  for (const [key] of FIELDS) assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><input id="td-${key}"`), key);
+  for (const key of ['date', 'issued']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
+  const app = setup(stationFetcher([['TST', 'Test Station', 28, 77]]));
+  await flush();
+  const el = id => app.context.document.getElementById(id);
+  assert.deepEqual(boxesOf(app), emptyForm);           // an empty form starts with today's date
+  app.elements['menu-open'].onclick();
+  app.elements['menu-train'].onclick();
+  assert.deepEqual([app.elements['page-train'].hidden, app.elements['route-screen'].hidden], [false, true]);
+  app.elements['back-train'].onclick();
+  assert.deepEqual([app.elements['page-train'].hidden, app.elements['route-screen'].hidden], [true, false]);
+  app.elements['details-open'].onclick();
+  assert.equal(app.elements['page-train'].hidden, false);
+  // Each box is kept as it is filled in, tidied (spaces at the ends and runs of them go); Save tidies the boxes too.
+  el('td-trainno').value = ' 12345  UP ';
+  el('td-trainno').oninput();
+  assert.deepEqual(JSON.parse(app.store.get('safar-train-details')), {date: today, trainno: '12345 UP'});
+  assert.equal(el('td-status').textContent, 'Saved on this phone.');
+  assert.equal(el('td-trainno').value, ' 12345  UP ');  // not changed under the fingers
+  el('td-save').onclick();
+  assert.equal(el('td-trainno').value, '12345 UP');
+  const filled = Object.fromEntries(FIELDS.map(([key], i) => [key, key === 'date' ? '2026-12-12' : key === 'issued' ? '2026-12-06' : `${key} ${i}`]));
+  for (const [key] of FIELDS) el('td-' + key).value = filled[key];
+  el('td-vhf').oninput();
+  assert.deepEqual(JSON.parse(app.store.get('safar-train-details')), filled);
+  // Back when the app is opened again; anything else kept is left out.
+  const again = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), app.store);
+  assert.deepEqual(boxesOf(again), FIELDS.map(([key]) => filled[key]));
+  for (const junk of ['{x', 'null', '[1]', JSON.stringify({trainno: 7, engine: ['x'], other: 'y'})]) {
+    const broken = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train-details', junk]]);
+    assert.deepEqual(boxesOf(broken), emptyForm, junk);
+  }
+  const partly = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train-details', JSON.stringify({engine: '33049', shed: 7})]]);
+  assert.deepEqual(boxesOf(partly), FIELDS.map(([key]) => key === 'engine' ? '33049' : ''));
+  // A full phone says so.
+  const keep = app.context.localStorage.setItem;
+  app.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  el('td-load').value = '58 BOXN';
+  el('td-load').oninput();
+  assert.equal(el('td-status').textContent, 'Not saved: the phone has no room for it.');
+  app.context.localStorage.setItem = keep;
+  // Opened again, the page shows what is kept, not what was left in a box unsaved.
+  app.elements['menu-open'].onclick();
+  app.elements['menu-train'].onclick();
+  assert.equal(el('td-load').value, filled.load);
+  // "Empty the form", for the next train: asked first; then every box empty, and the date today's.
+  app.context.confirm = () => false;
+  el('td-clear').onclick();
+  assert.deepEqual(JSON.parse(app.store.get('safar-train-details')), filled);
+  app.context.confirm = () => true;
+  el('td-clear').onclick();
+  assert.deepEqual([app.store.has('safar-train-details'), boxesOf(app), el('td-status').textContent],
+    [false, emptyForm, 'Emptied: fill in the next train.']);
+
+  // ---- The CSV: the train details at its top, a line each in the form's order (a date as 12/12/2026), an empty
+  // line, then the log as before. With none filled in, the log alone.
+  const trip = [
+    {name: 'Native Station', id: 'NAT', source: 'DataMeet + project fallback', near: 40, type: 'pass', t: Date.UTC(2026, 10, 13, 5, 0)},
+    {name: 'Halt', id: 'HLT', source: 'OpenStreetMap', near: 60, type: 'halt', arr: Date.UTC(2026, 10, 13, 5, 10), dep: Date.UTC(2026, 10, 13, 5, 12), remark: 'ACP'}];
+  const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', validity: '06/12/2026 to 09/01/2027',
+    'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
+  const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
+    [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
+  const value = key => ({date: '12/12/2026', issued: '06/12/2026', 'lp-name': 'Ramesh ""Babu"" Kumar'})[key] ?? someDetails[key] ?? '';
+  const table = ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh,remark',
+    '"Native Station","NAT","DataMeet + project fallback",pass,2026-11-13 10:30:00,,,,',
+    '"Halt","HLT","OpenStreetMap",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
+  assert.deepEqual(withDetails.context.logCsv().split('\n'), [...FIELDS.map(([key, label]) => `"${label}","${value(key)}"`), '', ...table]);
+  const without = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify(trip)]]);
+  assert.deepEqual(without.context.logCsv().split('\n'), table);
+
+  // ---- Remarks. While the train stands, its choices are under the stop in progress; one tap writes it, marked as
+  // chosen, and the box under them shows it to add to. The halt takes it once it is written.
+  const halt = setup(stationFetcher([['HLT', 'Halt', 28, 77]]));
+  const h = halt.elements, pending = () => JSON.parse(halt.store.get('safar-remarks') || '[]');
+  for (const id of ['stop-remark-choices', 'remark-choices']) assert.deepEqual(h[id].children.map(b => b.textContent), REMARKS, id);
+  assert.deepEqual([h['stop-remark'].hidden, h['clock-remark'].hidden, h['remark-sheet'].hidden], [true, true, true]);
+  halt.elements.start.onclick();
+  halt.watches[0].success(fix(28, 100000, 0));
+  await flush();
+  assert.equal(h['stop-remark'].hidden, true);         // not a halt yet
+  halt.watches[0].success(fix(28, 120000, 0));
+  assert.deepEqual([h['stop-remark'].hidden, h['stop-remark-text'].value, h['stop-remark-remove'].hidden], [false, '', true]);
+  h['stop-remark-choices'].children[2].onclick();
+  assert.deepEqual(pending(), [[100000, 'Home Signal ON']]);
+  assert.deepEqual(h['stop-remark-choices'].children.map(b => b.className), ['', '', 'on', '', '', '', '', '']);
+  assert.deepEqual([h['stop-remark-text'].value, h['stop-remark-remove'].hidden], ['Home Signal ON', false]);
+  // Words written in the box are kept as they come (the train may move on before Save), and the box is left alone
+  // while the train stands.
+  h['stop-remark-text'].value = 'Home Signal ON,  crossing ';
+  h['stop-remark-text'].oninput();
+  assert.deepEqual(pending(), [[100000, 'Home Signal ON, crossing']]);
+  assert.ok(h['stop-remark-choices'].children.every(b => b.className === ''));
+  halt.watches[0].success(fix(28, 130000, 0));
+  halt.context.showClock();
+  assert.equal(h['stop-remark-text'].value, 'Home Signal ON,  crossing ');
+  h['stop-remark-save'].onclick();
+  assert.equal(h['stop-remark-text'].value, 'Home Signal ON, crossing');
+  halt.watches[0].success(fix(28, 145000, 10));
+  halt.watches[0].success(fix(28.01, 160000, 10));
+  const written = JSON.parse(halt.store.get('trainlog'))[0];
+  assert.deepEqual([written.type, written.arr, written.dep, written.remark], ['halt', 100000, 145000, 'Home Signal ON, crossing']);
+  assert.deepEqual([pending(), h['stop-remark'].hidden], [[], true]);
+  // In the log, under the halt, with a button to change it; it opens the remark window.
+  const remarkOf = () => h.log.children[0].children[2];
+  assert.equal(remarkOf().className, 'log-remark');
+  assert.deepEqual(remarkOf().children.map(part => part.textContent), ['Remark: Home Signal ON, crossing', '✎ Change']);
+  remarkOf().children[1].onclick();
+  assert.deepEqual([h['remark-sheet'].hidden, h['remark-for'].textContent, h['remark-text'].value, h['remark-remove'].hidden],
+    [false, `Halt (HLT) · ${clockTime(100000)}–${clockTime(145000)}`, 'Home Signal ON, crossing', false]);
+  h['remark-choices'].children[5].onclick();          // a choice writes it and closes the window
+  assert.deepEqual([h['remark-sheet'].hidden, JSON.parse(halt.store.get('trainlog'))[0].remark], [true, 'ACP']);
+  assert.deepEqual(remarkOf().children.map(part => part.textContent), ['Remark: ACP', '✎ Change']);
+  remarkOf().children[1].onclick();
+  assert.equal(h['remark-choices'].children[5].className, 'on');
+  h['remark-text'].value = '  Gate   closed ';
+  h['remark-save'].onclick();
+  assert.deepEqual([h['remark-sheet'].hidden, JSON.parse(halt.store.get('trainlog'))[0].remark], [true, 'Gate closed']);
+  remarkOf().children[1].onclick();
+  h['remark-remove'].onclick();
+  assert.equal('remark' in JSON.parse(halt.store.get('trainlog'))[0], false);
+  assert.deepEqual(remarkOf().children.map(part => part.textContent), ['✎ Add remark']);
+  // Close, or the phone's Back, leaves it as it was.
+  remarkOf().children[0].onclick();
+  h['remark-text'].value = 'not this';
+  h['remark-close'].onclick();
+  assert.deepEqual([h['remark-sheet'].hidden, 'remark' in JSON.parse(halt.store.get('trainlog'))[0]], [true, false]);
+  remarkOf().children[0].onclick();
+  assert.equal(halt.context.window.safarBack(), true);
+  assert.equal(h['remark-sheet'].hidden, true);
+  // So does a tap on the dark round the window, but not one inside it.
+  remarkOf().children[0].onclick();
+  h['remark-sheet'].onclick({target: h['remark-text']});
+  assert.equal(h['remark-sheet'].hidden, false);
+  h['remark-sheet'].onclick({target: h['remark-sheet']});
+  assert.equal(h['remark-sheet'].hidden, true);
+  remarkOf().children[0].onclick();
+  h['remark-choices'].children[7].onclick();
+  assert.equal(halt.context.logCsv().split('\n')[1].split(',').pop(), '"Stopped by unknown reason"');
+  // A station passed has no remark.
+  const passed = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['trainlog', JSON.stringify(trip.slice(0, 1))]]);
+  assert.equal(passed.elements.log.children[0].children.length, 2);
+
+  // ---- In the full-screen clock: a Remark button beside EXIT while the train stands, opening the remark window over
+  // the clock; the clock's log shows the remark, and the choices on the main screen show it too.
+  const clockApp = setup(stationFetcher([['HLT', 'Halt', 28, 77]]));
+  const c = clockApp.elements;
+  clockApp.elements.start.onclick();
+  clockApp.watches[0].success(fix(28, 100000, 0));
+  await flush();
+  c['clock-full'].onclick();
+  assert.equal(c['clock-remark'].hidden, true);
+  clockApp.watches[0].success(fix(28, 120000, 0));
+  assert.deepEqual([c['clock-remark'].hidden, c['clock-remark'].textContent], [false, '✎ Remark']);
+  // It closes the sizes bar, so a finger on it moves nothing of the clock.
+  c['clock-edit'].onclick();
+  assert.equal(c['clock-sizes'].hidden, false);
+  c['clock-remark'].onclick();
+  assert.equal(c['clock-sizes'].hidden, true);
+  assert.deepEqual([c['remark-sheet'].hidden, c['remark-for'].textContent, c['remark-text'].value], [false, 'Stopped now: Halt (HLT)', '']);
+  c['remark-choices'].children[1].onclick();
+  assert.deepEqual([c['remark-sheet'].hidden, c['clock-remark'].textContent], [true, '✓ Remark']);
+  assert.deepEqual([c['stop-remark-text'].value, c['stop-remark-choices'].children[1].className], ['Starter ON', 'on']);
+  c['clock-log'].onclick();
+  assert.equal(c['clock-log'].children[1].children[1].textContent, ` since ${clockTime(100000)} (0.3 min) · Remark: Starter ON`);
+  clockApp.watches[0].success(fix(28, 145000, 10));
+  clockApp.watches[0].success(fix(28.01, 160000, 10));
+  assert.equal(c['clock-remark'].hidden, true);
+  assert.equal(lineText(c['clock-log'].children[1]), `Halt (HLT) Stopped: ${clockTime(100000)} to ${clockTime(145000)} (0.8 min) · within 0 m · Remark: Starter ON`);
+
+  // ---- A stop that joins the stop on the way before it (within 300 m) shows as that one: its remark is that entry's,
+  // and a new choice changes it. A stop 445 m on is an entry of its own, with no remark.
+  const drawingUp = [[28.02, 100000, 10], [28.025, 150000, 10],
+    [28.03, 200000, 0], [28.03, 230000, 0], [28.03, 260000, 0], [28.0305, 265000, 3],
+    [28.031, 270000, 0], [28.031, 300000, 0], [28.031, 330000, 0], [28.0318, 335000, 3],
+    [28.0325, 340000, 0], [28.0325, 370000, 0], [28.0325, 400000, 0], [28.0332, 405000, 3],
+    [28.034, 410000, 0], [28.034, 440000, 0], [28.034, 470000, 0], [28.035, 475000, 10], [28.045, 500000, 10]];
+  const signal = setup(stationFetcher([['HLT', 'Halt', 28, 77]]));
+  const s = signal.elements;
+  signal.elements.start.onclick();
+  signal.watches[0].success(fix(...drawingUp[0]));
+  await flush();
+  glide(signal, drawingUp.slice(1, 4));
+  s['stop-remark-choices'].children[2].onclick();
+  glide(signal, drawingUp.slice(4, 6));
+  assert.deepEqual(JSON.parse(signal.store.get('trainlog')).map(e => [e.arr, e.dep, e.remark]), [[200000, 265000, 'Home Signal ON']]);
+  glide(signal, drawingUp.slice(6, 8));
+  assert.match(s['live-stop'].textContent, new RegExp(`^Stopped now: On the way \\(3\\.34 km from Halt\\) — since ${clockTime(200000)} `));
+  assert.deepEqual([s['stop-remark-text'].value, s['stop-remark-choices'].children[2].className], ['Home Signal ON', 'on']);
+  s['stop-remark-choices'].children[1].onclick();
+  glide(signal, drawingUp.slice(8));
+  assert.deepEqual(JSON.parse(signal.store.get('trainlog')).map(e => [e.arr, e.dep, e.remark]),
+    [[200000, 405000, 'Starter ON'], [410000, 475000, undefined]]);
+  assert.deepEqual(JSON.parse(signal.store.get('safar-remarks')), []);
+
+  // ---- Several stops in one halt: each one's remark, once each. A remark whose stop is not written yet waits for it;
+  // what is kept that is not a remark is left out.
+  const several = setup(stationFetcher([['HLT', 'Halt', 28, 77]]), [
+    ['trainlog', JSON.stringify([{name: 'Halt', id: 'HLT', type: 'halt', arr: 1000, dep: 9000, remark: 'Home Signal ON'}])],
+    ['safar-remarks', JSON.stringify([[1000, 'Home Signal ON'], [5000, 'Starter ON'], [20000, 'ACP'], ['x', 'Loop ON'], [30000, 7], [40000, '']])]]);
+  assert.deepEqual([several.context.remarkAt(5000), several.context.remarkAt(20000), several.context.remarkAt(30000)], ['Home Signal ON', 'ACP', '']);
+  several.context.saveLog();
+  assert.equal(JSON.parse(several.store.get('trainlog'))[0].remark, 'Home Signal ON; Starter ON');
+  assert.deepEqual(JSON.parse(several.store.get('safar-remarks')), [[20000, 'ACP']]);
+  assert.equal(setup(stationFetcher([['HLT', 'Halt', 28, 77]]), [['safar-remarks', '{x']]).context.remarkAt(1000), '');
+  // Clear log takes the waiting remarks with it; so does Stop, once every stop is in the log.
+  several.elements.clear.onclick();
+  assert.deepEqual(JSON.parse(several.store.get('safar-remarks')), []);
+  const stopped = setup(stationFetcher([['HLT', 'Halt', 28, 77]]), [['safar-remarks', JSON.stringify([[5, 'Loop ON']])]]);
+  stopped.elements.start.onclick();
+  stopped.watches[0].success(fix(28.5, 100000, 10));
+  await flush();
+  stopped.elements.stop.onclick();
+  assert.deepEqual(JSON.parse(stopped.store.get('safar-remarks')), []);
+};

@@ -30,6 +30,26 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .suggest button{display:block;width:100%;text-align:left;background:var(--raised);color:var(--on-alt);margin:2px 0;padding:8px 10px}
 /* Log entries: a halt is marked amber, a station passed without stopping green. */
 .stop{border-left:4px solid #f59e0b}.pass{border-left:4px solid #22c55e}
+/* Train details: each name beside its box, as on the paper form; the crew under their own headings. */
+.form-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 10px;align-items:center}
+.form-grid label{overflow-wrap:anywhere}
+.form-grid .head{grid-column:1/-1;margin:10px 0 2px}.form-grid .head:first-child{margin-top:0}
+/* Remarks: the choices as buttons that wrap, the one in use marked, and a box for one's own words beside Save; in
+   the log, a halt's remark beside its button. The remark window lies over everything, the full-screen clock too. */
+.remark-choices{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.remark-choices button{margin:0;padding:8px 10px;font-size:15px;background:var(--raised);color:var(--on-alt)}
+.remark-choices button.on{background:var(--accent);color:var(--on-accent)}
+.remark-own{display:flex;gap:6px;align-items:center}
+.remark-own input{flex:1;min-width:0;margin:4px 0}
+.remark-own button{flex:none;margin:4px 0}
+.log-remark{display:flex;align-items:center;gap:8px;margin-top:4px}
+.log-remark span{flex:1;min-width:0;overflow-wrap:anywhere}
+.log-remark button{margin:0;padding:5px 10px;font-size:14px}
+#remark-sheet{position:fixed;top:0;right:0;bottom:0;left:0;z-index:30;box-sizing:border-box;padding:12px;display:flex;align-items:center;
+justify-content:center;background:rgba(0,0,0,.6);text-align:left;font-size:16px;line-height:normal;font-weight:400}
+#remark-sheet[hidden]{display:none}
+#remark-sheet .sheet{box-sizing:border-box;width:100%;max-width:560px;max-height:100%;overflow-y:auto;padding:12px 14px;border-radius:12px;
+background:var(--card);color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.6);touch-action:pan-y}
 /* The speed record: a graph of the journey's speed as wide as the card, and a few lines under it. */
 #speed-card summary,#mine-card summary,#hand-card summary{cursor:pointer}
 #train-type{display:inline-flex;margin:8px 8px 8px 0;border-radius:8px;overflow:hidden;vertical-align:middle}
@@ -89,10 +109,12 @@ body.clockmode #clock-sec::before{content:""}
 body.clockmode #clock-date{position:absolute;z-index:2;margin:0;white-space:nowrap}
 body.clockmode #clock-buttons{order:1;position:relative;z-index:3;display:flex;gap:10px}
 body.clockmode #clock-full{position:static;margin:0;padding:8px 14px;line-height:1.2;background:#475569;color:#fff;font-size:16px}
-#clock-edit,#clock-sizes{display:none}
+#clock-edit,#clock-sizes,#clock-remark{display:none}
 body.clockmode #clock-edit{display:block;margin:0;padding:0 8px;line-height:0;background:#334155;color:#cbd5e1}
 body.clockmode #clock-edit svg{width:22px;height:22px}
 body.clockmode #clock-edit.on{background:#2563eb;color:#fff}
+/* While the train stands, a Remark button beside them, like EXIT. */
+body.clockmode #clock-remark:not([hidden]){display:block;margin:0;padding:8px 14px;line-height:1.2;background:#475569;color:#fff;font-size:16px}
 body.clockmode #clock-color-row{display:none}
 body.clockmode .speedo{z-index:9;width:182px;height:182px;border-width:6px;right:14px;top:14px;bottom:auto}
 body.clockmode.turned .speedo{top:auto;bottom:14px;transform:rotate(90deg)}

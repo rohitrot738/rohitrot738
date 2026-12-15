@@ -283,6 +283,7 @@ function stop() {
   heading = null; headingFrom = null; lastActive = null; openStop = null; leaving = false;
   closed = []; recent = []; loggedStops = [];
   liveStop = null; showLiveStop(0);
+  forgetPendingRemarks();
   try { fixBuffer?.end?.()?.catch?.(() => {}); } catch (e) { /* not native */ }
   $('background-status').hidden = true;
   $('status').textContent = 'Tracking is off.';

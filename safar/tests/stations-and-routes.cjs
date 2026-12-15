@@ -418,7 +418,8 @@ module.exports = async () => {
   fastPast.elements['clock-full'].onclick();
   fastPast.elements['clock-log'].onclick();
   assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['60', '29']);
-  assert.deepEqual(fastPast.context.logCsv().split('\n').slice(1).map(row => row.split(',').pop()), ['29', '60']);
+  const csvRows = fastPast.context.logCsv().split('\n'), topColumn = csvRows[0].split(',').indexOf('top_kmh');
+  assert.deepEqual(csvRows.slice(1).map(row => row.split(',')[topColumn]), ['29', '60']);
 
   // ---- A fix without a speed of its own (from Wi-Fi or mobile towers, or a phone that gives none): its speed is worked
   // out from the distance from the fix before it when both are within 50 m, shown on the dial and recorded, as up to

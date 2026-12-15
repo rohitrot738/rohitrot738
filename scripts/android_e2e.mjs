@@ -880,6 +880,17 @@ async function main() {
     JSON.stringify(profileKept));
   await tap(page, '#back-profile');
   await sleep(500);
+  // Train details: a box is kept on the phone as it is filled in.
+  await openFromMenu('train');
+  await page.run(`const box = document.getElementById('td-trainno'); box.value = 'E2E 123'; box.dispatchEvent(new Event('input'));`);
+  await sleep(400);
+  const trainKept = await page.run(`return {said: document.getElementById('td-status').textContent, kept: localStorage.getItem('safar-train-details'),
+    page: !document.getElementById('page-train').hidden};`);
+  check(trainKept.page && trainKept.said === 'Saved on this phone.' && JSON.parse(trainKept.kept || '{}').trainno === 'E2E 123',
+    'Train details are kept on the phone', JSON.stringify(trainKept));
+  shot('train-details');
+  await tap(page, '#back-train');
+  await sleep(500);
   // Station locations: a station moved by a pasted location, listed as changed, and put back at the list's location.
   await openFromMenu('places');
   await page.run(`const box = document.getElementById('places-station'); box.value = 'ARA'; box.dispatchEvent(new Event('input'));

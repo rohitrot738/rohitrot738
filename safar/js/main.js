@@ -30,6 +30,8 @@ for (const page of PAGES) {
   $('back-' + page).onclick = closePage;
 }
 $('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+// Train details, from the menu and from the main screen: the boxes as kept (an empty form with today's date).
+$('menu-train').onclick = $('details-open').onclick = () => { showTrainDetails(); openPage('train'); };
 for (const from of ['about', 'account']) for (const page of ['privacy', 'terms'])
   $(`${from}-${page}`).onclick = () => openPage(page, from);
 $('here-button').onclick = placeHere;
@@ -76,6 +78,7 @@ $('clear').onclick = () => {
   if (!confirm('Delete the log and choose a new route?')) return;
   speedLog = []; speedWindow = null; speedDirty = false; localStorage.removeItem(SPEED_KEY);   // the speed record goes with it
   log = []; localStorage.removeItem(KEY); render();
+  forgetPendingRemarks();
   csvStatus('');
   forgetRoute();
   for (const id of ['origin', 'destination']) {
@@ -94,14 +97,16 @@ function csvTime(t) {
   const d = new Date(t), two = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
+// The train details come first (a line each, then an empty line), when any is filled in.
 function logCsv() {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
-  // speed_kmh: the speed a station was passed at; top_kmh: the highest speed on the way to the entry.
+  // speed_kmh: the speed a station was passed at; top_kmh: the highest speed on the way to the entry; remark: why the
+  // train stopped there.
   const before = entriesBefore();
-  return ['station,station_id,source,type,arrival,departure,speed_kmh,top_kmh'].concat(log.map(e => (e.type === 'halt'
+  return trainDetailsCsv(quote).concat('station,station_id,source,type,arrival,departure,speed_kmh,top_kmh,remark', log.map(e => (e.type === 'halt'
     ? [quote(englishName(e.name)), quote(e.id), quote(e.source), 'halt', csvTime(e.arr), csvTime(e.dep), '']
     : [quote(englishName(e.name)), quote(e.id), quote(e.source), 'pass', csvTime(e.t), '', Number.isFinite(e.kmh) ? e.kmh : ''])
-    .concat(topOnTheWay(e, before.get(e)) ?? '').join(','))).join('\n');
+    .concat(topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? quote(e.remark) : '').join(','))).join('\n');
 }
 function csvName(now = new Date()) {
   const two = n => String(n).padStart(2, '0');
