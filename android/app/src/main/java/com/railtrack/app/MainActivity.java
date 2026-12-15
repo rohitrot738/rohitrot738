@@ -66,6 +66,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SafarBufferPlugin.class);
         registerPlugin(SafarFilesPlugin.class);
+        registerPlugin(SafarScanPlugin.class);
         super.onCreate(savedInstanceState);
         // The phone's Back closes the page's menu or one of its pages first (the page says whether it did one);
         // otherwise it does what it always does. On Android 13 and later it comes here, through Android's back

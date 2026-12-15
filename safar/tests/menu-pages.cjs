@@ -67,9 +67,11 @@ module.exports = async () => {
   const pageText = id => html.slice(html.indexOf(`id="page-${id}"`), html.indexOf('</section>', html.indexOf(`id="page-${id}"`)));
   for (const words of [/Last updated \d+ \w+ 20\d\d/, /araj5945@gmail\.com/, /Kept on your phone only/, /Your location\./,
     /None of this is sent/, /your remarks on stops/, /the train details you fill in/, /Firebase Authentication/, /GitHub \(github\.com\)/, /No advertising, no analytics/,
-    /"Allow all the time"/, /under 18/, /within 30 days/]) assert.match(pageText('privacy'), words);
+    /"Allow all the time"/, /under 18/, /within 30 days/, /Google's ML Kit reads the picture's text/, /deletes the picture; it sends nothing anywhere/,
+    /developers\.google\.com\/ml-kit\/terms/, /No camera or photos permission/]) assert.match(pageText('privacy'), words);
+  assert.doesNotMatch(pageText('privacy'), /It does not read your contacts, photos/);
   for (const words of [/Last updated \d+ \w+ 20\d\d/, /araj5945@gmail\.com/, /not an app of Indian Railways/,
-    /logged early, late, twice or not at all/, /free trial of 7 days/, /"as is"/, /laws of India/])
+    /logged early, late, twice or not at all/, /"Scan BPC" can misread a BPC/, /free trial of 7 days/, /"as is"/, /laws of India/])
     assert.match(pageText('terms'), words);
   assert.match(pageText('account'), /Signing in means you agree to the Terms and conditions and the Privacy policy/);
   // The full-screen clock has no menu button.

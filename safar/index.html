@@ -111,6 +111,16 @@
 <section class="page" id="page-train" hidden>
 <div class="page-bar"><button id="back-train" class="alt" type="button">← Back</button><b>Train details</b></div>
 <div class="card small">Filled in once for each train. Kept on this phone only; "CSV download" puts them at the top of the CSV, then the journey log.</div>
+<div class="card" id="bpc-card" hidden>
+  <button id="bpc-scan" type="button">Scan BPC</button> <span class="small">Reads the BPC with the camera, or a photo of it, and fills in what it says; you check it first.</span>
+  <div id="bpc-status" class="small" role="status" hidden></div>
+  <div id="bpc-review" class="bpc-review" hidden>
+    <div class="small">Read on the BPC. Tick what to fill in:</div>
+    <div id="bpc-list"></div>
+    <div id="bpc-missing" class="small"></div>
+    <button id="bpc-fill" type="button">Fill in</button><button id="bpc-cancel" class="alt" type="button">Cancel</button>
+  </div>
+</div>
 <div class="card form-grid">
   <label for="td-date">Date</label><input id="td-date" type="date">
   <label for="td-trainno">Train No</label><input id="td-trainno" autocomplete="off" autocapitalize="characters">
@@ -299,6 +309,13 @@
   <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file (with the train details at its top) go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
 </div>
 <div class="card">
+  <b>Scan BPC</b>
+  <ul>
+    <li>"Scan BPC" on the Train details page opens Google's document scanner, which takes a picture of the BPC with the camera, or a photo of it that you pick. Google's ML Kit reads the picture's text and its square code on the phone; Google says ML Kit does not send the picture or its text to Google. The app shows what was read, fills in only the boxes you tick, and deletes the picture; it sends nothing anywhere.</li>
+    <li>The scanner and the reader are parts of Google Play services, which downloads them from Google the first time. ML Kit sends Google technical details of its use (the phone's make, model and Android version, the app's name and version, how long a reading took, and error codes), which Google uses under its ML Kit terms (developers.google.com/ml-kit/terms).</li>
+  </ul>
+</div>
+<div class="card">
   <b>If you sign in with Google</b>
   <ul>
     <li>Signing in is optional for now. It uses Google's Firebase Authentication: Google tells the app your Google account's name, email address and account ID, and Firebase keeps them with the time you signed in.</li>
@@ -314,7 +331,7 @@
 </div>
 <div class="card">
   <b>What the app does not do</b>
-  <p>No advertising, no analytics or tracking tools, and no selling or sharing of information about you. It does not read your contacts, photos, messages or calls, and "Load from a file" opens only the file you pick.</p>
+  <p>No advertising, no analytics or tracking tools, and no selling or sharing of information about you. It does not read your contacts, messages or calls, or any photo but the BPC you scan or pick in "Scan BPC", and "Load from a file" opens only the file you pick.</p>
 </div>
 <div class="card">
   <b>Permissions</b>
@@ -325,6 +342,7 @@
     <li>Install apps: to install an update you agreed to; Android asks you each time.</li>
     <li>Internet, and running when the phone starts: for sign-in and updates, and to keep the update check on after the phone restarts.</li>
   </ul>
+  <p>No camera or photos permission: "Scan BPC" uses Google's scanner, which takes the picture and gives the app only that page.</p>
 </div>
 <div class="card">
   <b>Payments</b>
@@ -345,14 +363,14 @@
 </section>
 <section class="page" id="page-terms" hidden>
 <div class="page-bar"><button id="back-terms" class="alt" type="button">← Back</button><b>Terms and conditions</b></div>
-<div class="card small">Last updated 11 December 2026. By using Safar Saathi ("the app") you agree to these terms; if you do not agree, do not use it. Questions: <b>araj5945@gmail.com</b>.</div>
+<div class="card small">Last updated 15 December 2026. By using Safar Saathi ("the app") you agree to these terms; if you do not agree, do not use it. Questions: <b>araj5945@gmail.com</b>.</div>
 <div class="card">
   <b>What the app is</b>
   <p>A personal helper that logs the stations a train halts at or passes, with times and speeds, from the phone's location. It is not an app of Indian Railways, IRCTC or CRIS and has no link with them; nothing in it is official railway information.</p>
 </div>
 <div class="card">
   <b>It can be wrong</b>
-  <p>Station places come from open data (DataMeet, OpenStreetMap, Wikidata), and some are off. GPS can be weak, wrong or lost, in a tunnel or inside a coach. A station can be logged early, late, twice or not at all, and speeds, distances and times are estimates. Do not rely on the app where a mistake could cost you: to catch a train or get off at the right station, for safety, or as an official record.</p>
+  <p>Station places come from open data (DataMeet, OpenStreetMap, Wikidata), and some are off. GPS can be weak, wrong or lost, in a tunnel or inside a coach. A station can be logged early, late, twice or not at all, and speeds, distances and times are estimates. "Scan BPC" can misread a BPC, above all a creased, dim or hand-corrected one: check every box it fills in against the BPC. Do not rely on the app where a mistake could cost you: to catch a train or get off at the right station, for safety, or as an official record.</p>
 </div>
 <div class="card">
   <b>Use it safely</b>
@@ -401,6 +419,7 @@
 <script src="js/account.js"></script>
 <script src="js/log.js"></script>
 <script src="js/details.js"></script>
+<script src="js/bpc.js"></script>
 <script src="js/main.js"></script>
 <script src="js/clock.js"></script>
 <script src="js/clock-sizes.js"></script>

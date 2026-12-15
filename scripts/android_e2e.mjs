@@ -27,16 +27,24 @@ const shell = command => adb('shell', command).trim();
 const quiet = fn => { try { return fn(); } catch (e) { return String(e.stderr || e.message || e).trim(); } };
 // The window Android gives keys to, Back among them: the app's, unless a system dialog is over it.
 const keyWindow = () => (quiet(() => shell('dumpsys window')).match(/mCurrentFocus=(.*)/) || [])[1] || '';
+// Closes another app's "... isn't responding" dialog, and says so in the log: the emulator's home screen hangs at
+// times on a busy machine (once while ML Kit read a page), and its dialog then stood over the app for the rest of the
+// run, in every screenshot, while the page was still driven through DevTools. The window with the keys does not
+// always show it: that stayed the hung home screen's own. One for this app is left alone: that would be the app's own
+// fault, for the checks to find. Whether one was closed.
+function closeHungDialogs() {
+  const hung = [...new Set([...quiet(() => shell('dumpsys window windows')).matchAll(/Not Responding: ([\w.]+)/g)]
+    .map(found => found[1]))].filter(name => name !== PACKAGE);
+  for (const name of hung) log('closing', name, 'which is not responding:', quiet(() => shell(`am force-stop ${name}`)) || 'ok');
+  if (hung.length) quiet(() => shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS'));
+  return hung.length > 0;
+}
 // The phone's Back key, once the app's window is the one that gets it. A system dialog over the app takes the keys,
-// and Back was lost on it: "Pixel Launcher isn't responding" (the emulator's home screen hangs at times on a busy
-// machine) stood over the app while the page was still driven through DevTools. Such a dialog is closed first, and
-// said in the log. One for this app is left alone: that would be the app's own fault, for the checks to find.
+// and Back was lost on it: such a dialog is closed first.
 async function pressBack() {
   for (let attempt = 0; attempt < 10 && !keyWindow().includes(PACKAGE + '/'); attempt++) {
-    const other = keyWindow();
-    log('Back would go to another window:', other);
-    const hung = (other.match(/Not Responding: ([\w.]+)/) || [])[1];
-    if (hung && hung !== PACKAGE) log('closing', hung, quiet(() => shell(`am force-stop ${hung}`)) || 'ok');
+    log('Back would go to another window:', keyWindow());
+    closeHungDialogs();
     quiet(() => shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS'));
     await sleep(1000);
   }
@@ -177,6 +185,8 @@ async function openPage() {
 }
 
 function shot(name) {
+  // Another app's hung dialog is not the app's: closed first, and the screen given a moment to be drawn without it.
+  if (closeHungDialogs()) execFileSync('sleep', ['1.5']);
   fs.mkdirSync('e2e-shots', {recursive: true});
   const file = `e2e-shots/${name}.png`;
   fs.writeFileSync(file, execFileSync('adb', ['exec-out', 'screencap', '-p'], {maxBuffer: 64 << 20}));
@@ -245,6 +255,10 @@ function checkProviderLinks(when) {
 // Whether the app is the activity in front, running (resumed).
 const inFront = () => new RegExp(`(topResumedActivity|mResumedActivity)=[^\\n]*${PACKAGE.replace(/\./g, '\\.')}`)
   .test(quiet(() => shell('dumpsys activity activities')));
+// The activity in front, as Android names it (the app's page is "com.railtrack.app/.MainActivity"), or '' if it
+// cannot be told.
+const frontActivity = () => (quiet(() => shell('dumpsys activity activities'))
+  .match(/(?:topResumedActivity|mResumedActivity)=ActivityRecord\{\S+ \S+ ([^\s}]+)/) || [])[1] || '';
 // A GPS fix on the emulator, with the speed the phone is going at (km/h; the emulator takes knots, after the altitude
 // and the number of satellites). Without a speed the emulator gives every fix a speed of 0, and the app goes by the
 // GPS's own speed: a journey here was a standstill to it, but for a chance fix that came without a speed (the speed
@@ -321,8 +335,10 @@ async function clockCheck(page, label) {
 // A finger on the page: a tap on an element's middle, or a slide along the sizes slider from one share of it to
 // another (the slider lies across the clock, so down the screen while the clock is turned).
 async function tap(page, selector) {
-  const [x, y] = await page.run(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];`);
+  const [x, y, width, height] = await page.run(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2, innerWidth, innerHeight];`);
+  // A tap off the screen touches nothing, and the check after it fails for that: said here, with where it was.
+  if (x < 0 || y < 0 || x > width || y > height) log('tap:', selector, 'is off the screen, at', Math.round(x), Math.round(y));
   await page.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
   await page.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await sleep(400);
@@ -497,6 +513,69 @@ async function clockSizesCheck(page) {
   await sleep(2000);
   check((await page.run(`return document.body.className;`)) === '', 'sizes: EXIT leaves the full-screen clock');
 }
+
+// A BPC for the BPC reader, drawn in the page: the closed-circuit BPC's layout with made-up values and no names,
+// marked as a test sample, turned a little as a scan can be, with its square code (a Data Matrix of the made-up BPC
+// number, its pattern made with zxing-cpp) and its Hindi line. BPC_FOUND is what the page must make of it.
+const BPC_CODE = ['10101010101010', '11011010011111', '10001010001000', '10101110011001', '10000101101100', '10111010101111',
+  '10000100100100', '10001100010101', '10111011000110', '10001011101101', '10001001101110', '11100011010001', '10010110011000',
+  '11111111111111'];
+const BPC_SAMPLE = `
+  const canvas = document.createElement('canvas');
+  canvas.width = 1240;
+  canvas.height = 1754;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.translate(620, 877);
+  g.rotate(1.2 * Math.PI / 180);
+  g.translate(-620, -877);
+  const write = (x, y, text, size = 26, weight = '') => {
+    g.font = weight + ' ' + size + 'px sans-serif';
+    g.fillText(text, x, y);
+  };
+  g.fillStyle = '#b91c1c';
+  write(60, 70, 'TEST SAMPLE - NOT A REAL BPC', 30, 'bold');
+  g.fillStyle = '#000';
+  write(60, 130, 'BRAKE POWER CERTIFICATE (CLOSED CIRCUIT RAKE)', 30, 'bold');
+  ${JSON.stringify(BPC_CODE)}.forEach((row, r) => [...row].forEach((bit, c) => {
+    if (bit === '1') g.fillRect(1070 + c * 9, 40 + r * 9, 9, 9);
+  }));
+  write(60, 220, 'CONV.+ESCORTS BMBS 40');
+  write(440, 220, 'KBD 8');
+  write(620, 220, 'KBD11 4');
+  write(840, 220, 'KBD BMBS % 16.67%');
+  write(60, 280, 'ISSUED BY (ExamPoint/Division/Rly)');
+  write(600, 280, 'TEST/ABC-YARD/XYZ/ECR (Twin Depot)');
+  write(60, 340, 'BPC No. 50001234567');
+  write(520, 340, 'Date 03-10-2026');
+  write(860, 340, '(Twin Pipe Rake)');
+  write(60, 400, 'यह बी.पी.सी. 35 दिन अथवा 6000 कि.मी. तक मान्य है, 07-11-2026 या/OR', 24);
+  write(60, 450, 'This BPC is valid for 35 days, i.e. upto 07-11-2026 or 6000 KMs, whichever is earlier', 24);
+  [['1. Train No.', 'TEST-RAKE-121212', '2. Loco No', '31234'],
+   ['3. Load & Stock', '48', '4. Total No. of Bk. Cyls', '96'],
+   ['5. No. of Operating Cyls', '96', '6. Brake Power %', '100.00'],
+   ['7. Engine on Train (Time)', '09:40:00', '8. Air Pressure ready at', '10:35:00']].forEach((row, i) => {
+    row.forEach((text, j) => write([60, 400, 690, 1050][j], 530 + i * 56, text));
+  });
+  write(60, 760, 'LIST OF WAGONS IN ORDER', 26, 'bold');
+  for (let n = 1; n <= 48; n++) {
+    const x = 60 + Math.floor((n - 1) / 16) * 400, y = 810 + ((n - 1) % 16) * 40;
+    const owner = n === 48 ? 'ECR' : ['ECR', 'NR', 'SECR', 'WR', 'NFR'][n % 5];
+    const type = n === 48 ? 'BVCM' : n % 15 === 0 ? 'BOXN' : 'BOXNHL';
+    g.textAlign = 'right';
+    write(x + 34, y, String(n), 22);
+    g.textAlign = 'left';
+    write(x + 48, y, owner + ' ' + (31000000000 + n * 1234567) + ' ' + type, 22);
+  }
+  write(60, 1600, "LOCO PILOT'S SIGN");
+  write(520, 1600, "TRAIN MANAGER'S SIGN");
+  write(960, 1600, 'SSE/JE (C&W)');
+  return canvas.toDataURL('image/png');
+`;
+const BPC_FOUND = {trainno: 'TEST-RAKE-121212', engine: '31234', bpc: '50001234567', bpcfrom: 'TEST/ABC-YARD/XYZ/ECR',
+  issued: '2026-10-03', validity: '03/10/2026 to 07/11/2026', load: '48 BOXNHL', bp: '100%', bmbs: '16.67%', bptype: 'Twin',
+  last: 'ECR 31059259216 BVCM'};
 
 // Whether the built app still starts EmojiCompat (its manifest names the initializer), read with aapt2.
 function emojiCompatInManifest() {
@@ -933,6 +1012,47 @@ async function main() {
   check(trainKept.page && trainKept.said === 'Saved on this phone.' && JSON.parse(trainKept.kept || '{}').trainno === 'E2E 123',
     'Train details are kept on the phone', JSON.stringify(trainKept));
   shot('train-details');
+  // Scan BPC, in the app only: the BPC reader (ML Kit, which the debug build carries) reads the made-up BPC drawn in
+  // the page, its square code too, and the page makes the train details out of it; they are listed with a tick each,
+  // and "Fill in" fills the ticked boxes, marked. (Google's scanner, which takes the picture, is tried at the end.)
+  const bpcOffered = await page.run(`return !document.getElementById('bpc-card').hidden;`);
+  check(bpcOffered, 'Train details offers "Scan BPC" in the app');
+  await page.run(`window.bpcSample = null;
+    nativePlugin('SafarScan').read({image: (() => { ${BPC_SAMPLE} })()})
+      .then(read => { window.bpcSample = {read}; }, e => { window.bpcSample = {error: (e.code || '') + ' ' + e.message}; });
+    return true;`);
+  for (let wait = 0; wait < 120 && !await page.run(`return !!window.bpcSample;`); wait++) await sleep(1000);
+  // Reading is hard work for the emulator: the home screen hung through it once ("Pixel Launcher isn't responding").
+  closeHungDialogs();
+  const sample = await page.run(`const s = window.bpcSample;
+    return s && s.read ? {found: readBpc(s.read), rows: bpcRows(s.read).map(r => r.text), read: {width: s.read.width, height: s.read.height,
+      lines: s.read.lines.map(({text, box, corners}) => ({text, box, corners})), codes: s.read.codes}} : s;`);
+  check(!!sample?.read, 'the BPC reader reads a page on the phone', sample ? sample.error : 'no answer in 2 minutes');
+  if (sample?.read) {
+    // What ML Kit read, as the page gets it: for the page's own tests.
+    log('BPC sample as read:', JSON.stringify(sample.read));
+    log('BPC sample in rows:', sample.rows.join(' / '));
+    check(sample.read.codes.some(code => code.format === 'datamatrix' && code.value === BPC_FOUND.bpc), "the BPC reader reads the BPC's square code",
+      JSON.stringify(sample.read.codes));
+    const wrong = Object.keys({...BPC_FOUND, ...sample.found}).filter(key => sample.found[key] !== BPC_FOUND[key])
+      .map(key => `${key}: ${sample.found[key]} (not ${BPC_FOUND[key]})`);
+    check(!wrong.length, 'Scan BPC makes the train details out of what the reader read', wrong.join('; '));
+    await page.run(`showBpcReview(readBpc(window.bpcSample.read)); document.getElementById('bpc-card').scrollIntoView({block: 'start'}); return true;`);
+    await settledShot('bpc-review');
+    await page.run(`document.getElementById('bpc-fill').scrollIntoView({block: 'center'}); return true;`);
+    await tap(page, '#bpc-fill');
+    const filled = await page.run(`const box = key => [document.getElementById('td-' + key).value, document.getElementById('td-' + key).className];
+      return {said: document.getElementById('bpc-status').textContent, review: document.getElementById('bpc-review').hidden,
+        bpc: box('bpc'), issued: box('issued'), last: box('last'), trainno: box('trainno'),
+        kept: JSON.parse(localStorage.getItem('safar-train-details') || '{}').bpc};`);
+    check(filled.review && /^Filled in \d+ boxes from the BPC/.test(filled.said) && filled.bpc.join() === `${BPC_FOUND.bpc},from-bpc` &&
+      filled.issued[0] === BPC_FOUND.issued && filled.last[0] === BPC_FOUND.last && filled.trainno.join() === 'E2E 123,' &&
+      filled.kept === BPC_FOUND.bpc, '"Fill in" fills the ticked boxes from the BPC, marked, and keeps them', JSON.stringify(filled));
+    await page.run(`document.getElementById('td-bpc').scrollIntoView({block: 'center'}); return true;`);
+    await settledShot('bpc-filled');
+  }
+  // Back to the page's top, where its Back button is (and the ☰ button, once back): taps off the screen touch nothing.
+  await page.run(`window.scrollTo(0, 0); return true;`);
   await tap(page, '#back-train');
   await sleep(500);
   // Station locations: a station moved by a pasted location, listed as changed, and put back at the list's location.
@@ -1001,6 +1121,36 @@ async function main() {
   check(leftOnBack && openedAgain, 'with nothing open, Back leaves the app, and the app opens again', JSON.stringify({leftOnBack, openedAgain}));
 
   await untilUntied('a second start of the app', 20000);
+
+  // ---- "Scan BPC" opens Google's document scanner, a part of Google Play services that it downloads the first time
+  // (this emulator may not get it), or says why it did not; Back from the scanner says no page was scanned, and the
+  // app carries on either way. The scanner is told by the activity in front, not by the window with the keys: that
+  // stayed a hung home screen's once, with the app in front. The app may wait for the scanner's download for up to
+  // 3 minutes before it answers.
+  await openFromMenu('train');
+  await page.run(`document.getElementById('bpc-scan').scrollIntoView({block: 'center'}); return true;`);
+  await tap(page, '#bpc-scan');
+  let scanner = '', scanSaid = '';
+  for (const until = Date.now() + 240000; Date.now() < until;) {
+    await sleep(1000);
+    const front = frontActivity();
+    if (front && front !== `${PACKAGE}/.MainActivity`) {
+      if (!scanner) { scanner = front; log('Scan BPC: in front now:', front); await settledShot('bpc-scanner'); }
+      shell('input keyevent 4');
+      await sleep(1500);
+      continue;
+    }
+    scanSaid = await page.run(`return document.getElementById('bpc-status').textContent;`).catch(e => 'no page: ' + e.message);
+    if (!/^Scan the whole BPC/.test(scanSaid)) break;
+  }
+  log('Scan BPC: the scanner', scanner || '(not seen)', '| then the page said:', scanSaid);
+  await settledShot('bpc-scan-answer');
+  const SCAN_ANSWER = new RegExp('^(No page was scanned\\.' +
+    '|The scanner did not open \\(.+\\)\\. It needs Google Play services, and the internet the first time\\.' +
+    '|The BPC scanner is still being downloaded by Google Play services\\. Please try again in a minute, with the internet on\\.' +
+    '|Google Play services could not (download|get) the BPC scanner(: .+)?\\. Please turn on the internet and try again\\.)$');
+  check(inFront() && SCAN_ANSWER.test(scanSaid), 'Scan BPC opens the scanner or says why not, and the app carries on',
+    JSON.stringify({scanner, scanSaid}));
   page.close();
 }
 

@@ -33,6 +33,13 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // The debug build carries ML Kit's reader (see dependencies), which is native code, a copy for each kind of
+            // processor: only the emulator test's (x86_64) and phones' (arm64) are kept.
+            ndk {
+                abiFilters 'x86_64', 'arm64-v8a'
+            }
+        }
         release {
             minifyEnabled false
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
@@ -56,6 +63,16 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     // The location plugin broadcasts each fix through this; MainActivity listens to keep them (FixBuffer).
     implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.0.0"
+    // The BPC scanner (SafarScanPlugin): Google's document scanner, and ML Kit to read the scanned page's text and its
+    // square code, all on the phone. They come through Google Play services, which download what they need once, so
+    // the app stays small. The debug build, which the emulator test drives, also carries ML Kit's reading in the APK
+    // (the libraries below "debug"), so that the test reads a page with no download; the code is the same in both.
+    implementation "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0"
+    implementation "com.google.android.gms:play-services-mlkit-text-recognition:19.0.2"
+    implementation "com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1"
+    implementation "com.google.android.gms:play-services-base:18.5.0"
+    debugImplementation "com.google.mlkit:text-recognition:16.0.1"
+    debugImplementation "com.google.mlkit:barcode-scanning:17.3.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
