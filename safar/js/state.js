@@ -42,7 +42,7 @@ function dataStatus(text, problem = false) { const el = $('data-status'); el.tex
 // The menu's pages. A page takes the place of the screen it was opened from (screenNow); Back returns to it, and a
 // screen shown meanwhile (a route put in use from a page) closes the page. A page opened from another page (the
 // Privacy policy from About or Account) returns to that page (pageBack).
-const PAGES = ['train', 'settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about', 'privacy', 'terms'];
+const PAGES = ['train', 'history', 'settings', 'profile', 'mine', 'places', 'theme', 'account', 'update', 'about', 'privacy', 'terms'];
 let screenNow = 'route', pageBack = null;
 function showScreen(name) {
   screenNow = name;

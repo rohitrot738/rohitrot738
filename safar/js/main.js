@@ -30,6 +30,7 @@ for (const page of PAGES) {
   $('back-' + page).onclick = closePage;
 }
 $('menu-places').onclick = () => { renderPlaces(); openPage('places'); };
+$('menu-history').onclick = () => { renderLogHistory(); openPage('history'); };
 // Train details, from the menu and from the main screen: the boxes as kept (an empty form with today's date), in the
 // app "Scan BPC" and "Scan LP/ALP", and the places' boxes (the GDR's, Ex) as tall as their words.
 $('menu-train').onclick = $('details-open').onclick = () => {
@@ -78,7 +79,10 @@ $('add-via').onclick = () => {
 };
 $('clear').onclick = () => {
   if (tracking) { csvStatus('Press Stop before clearing the log.'); return; }
-  if (!confirm('Delete the log and choose a new route?')) return;
+  if (!confirm(`Clear the log and choose a new route? The whole journey is kept in Log history (the last ${LOG_HISTORY_KEEP}).`)) return;
+  // Kept in Log history first; when the phone has no room even for it, the log goes only when the guard says so.
+  if (log.length && !keepJourney() &&
+    !confirm('The phone has no room to keep this journey in Log history. Delete its log anyway? (CSV download or PDF download keeps it in a file.)')) return;
   speedLog = []; speedWindow = null; speedDirty = false; localStorage.removeItem(SPEED_KEY);   // the speed record goes with it
   log = []; localStorage.removeItem(KEY); render();
   forgetPendingRemarks();
@@ -90,7 +94,7 @@ $('clear').onclick = () => {
     $(id + '-options').replaceChildren();
   }
   resetVia();
-  $('route-status').textContent = 'Log cleared. Choose the route of the next journey.';
+  $('route-status').textContent = 'Log cleared and kept in Log history (in the menu). Choose the route of the next journey.';
   showScreen('route');
 };
 // The journey log as CSV. A browser downloads it from a link; Android's WebView has no downloads, so in the app the
@@ -105,33 +109,39 @@ function csvTime(t) {
 // named with its code (none for a stop on the way); where its data came from is not written.
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
-// The journey log's rows, a value for each of CSV_LOG_HEAD, its times as time writes them. Passing speed: the speed a
-// station was passed at; top speed: the highest speed on the way to the entry from the one before; remark: why the
-// train stopped there.
-function logRows(time) {
+// The journey log's rows, a value for each of CSV_LOG_HEAD, its times as time writes them (by default as they are, in
+// ms). Passing speed: the speed a station was passed at; top speed: the highest speed on the way to the entry from the
+// one before; remark: why the train stopped there.
+function logRows(time = t => t) {
   const before = entriesBefore();
   return log.map(e => [englishName(e.name), stationCode(e), ...(e.type === 'halt'
     ? ['halt', time(e.arr), time(e.dep), '']
     : ['pass', time(e.t), '', Number.isFinite(e.kmh) ? e.kmh : '']),
     topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? e.remark : '']);
 }
-function logCsv() {
+// A journey, as the CSV and the PDF are made of it: the train details kept (readTrainDetails) and the log's rows
+// (logRows, their times in ms). The journey now, or one kept in Log history (history.js).
+const journeyNow = () => ({details: readTrainDetails(), rows: logRows()});
+function logCsv({details, rows} = journeyNow()) {
   const quote = value => `"${String(value || '').replace(/"/g, '""')}"`;
   const name = text => /[",\n]/.test(text) ? quote(text) : text;
-  const rows = logRows(csvTime).map(([station, code, kind, arrival, departure, passing, top, remark]) =>
-    [quote(station), quote(code), kind, arrival, departure, passing, top, remark ? quote(remark) : ''].join(','));
-  return [...trainDetailsCsv(quote, name), '', CSV_LOG_HEAD.map(name).join(','), ...rows].join('\n');
+  const time = t => (Number.isFinite(t) ? csvTime(t) : '');
+  const lines = rows.map(([station, code, kind, arrival, departure, passing, top, remark]) =>
+    [quote(station), quote(code), kind, time(arrival), time(departure), passing, top, remark ? quote(remark) : ''].join(','));
+  return [...trainDetailsCsv(quote, name, details), '', CSV_LOG_HEAD.map(name).join(','), ...lines].join('\n');
 }
-// The journey log as a PDF (pdf.js): what the CSV has, its times written day first, as its dates are
-// (13/11/2026 10:30:00).
-function logPdf(now = new Date()) {
-  const two = n => String(n).padStart(2, '0');
-  const when = (t, seconds = true) => {
-    const d = new Date(t);
-    return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}` +
-      (seconds ? `:${two(d.getSeconds())}` : '');
-  };
-  return journeyPdf({made: when(now, false), ...trainDetailsTables(), head: CSV_LOG_HEAD, rows: logRows(t => when(t))});
+// A time written day first, as the PDF's dates are, and Log history's: 13/11/2026 10:30:00 (without seconds,
+// 13/11/2026 10:30).
+function dayFirst(t, seconds = true) {
+  const d = new Date(t), two = n => String(n).padStart(2, '0');
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}` +
+    (seconds ? `:${two(d.getSeconds())}` : '');
+}
+// The journey log as a PDF (pdf.js): what the CSV has, its times written day first, as its dates are.
+function logPdf(now = new Date(), {details, rows} = journeyNow()) {
+  const time = t => (Number.isFinite(t) ? dayFirst(t) : '');
+  return journeyPdf({made: dayFirst(now, false), ...trainDetailsTables(details), head: CSV_LOG_HEAD,
+    rows: rows.map(([station, code, kind, arrival, departure, ...rest]) => [station, code, kind, time(arrival), time(departure), ...rest])});
 }
 // The log's file name: train-log-2026-12-06-1147.csv (or .pdf).
 function logFileName(type, now = new Date()) {
@@ -152,19 +162,20 @@ async function saveFile(name, text, mimeType) {
   a.download = name; a.click();
   return {};
 }
-// "CSV download" and "PDF download": the journey log saved as a file; in the app the page says where.
-for (const [type, mimeType, make] of [['csv', 'text/csv', logCsv], ['pdf', 'application/pdf', logPdf]]) {
-  $(type).onclick = async () => {
-    const name = logFileName(type);
-    try {
-      const result = await saveFile(name, make(), mimeType);
-      if (nativePlugin('SafarFiles'))
-        csvStatus(result.saved ? `Saved to Download: ${result.name || name}` : `Choose where to send ${result.name || name}`);
-    } catch (e) {
-      csvStatus(`Could not save the ${type.toUpperCase()}: ${e?.message || e}`);
-    }
-  };
+// The journey log saved as a file, CSV or PDF (type): the journey now, named for now, or one kept in Log history,
+// named for when it began. In the app, say says where it went.
+async function downloadLog(type, say, kept = null) {
+  const name = logFileName(type, kept ? new Date(journeyStart(kept)) : new Date());
+  try {
+    const journey = kept || journeyNow();
+    const result = await saveFile(name, type === 'pdf' ? logPdf(new Date(), journey) : logCsv(journey), type === 'pdf' ? 'application/pdf' : 'text/csv');
+    if (nativePlugin('SafarFiles')) say(result.saved ? `Saved to Download: ${result.name || name}` : `Choose where to send ${result.name || name}`);
+  } catch (e) {
+    say(`Could not save the ${type.toUpperCase()}: ${e?.message || e}`);
+  }
 }
+// "CSV download" and "PDF download" on the main screen.
+for (const type of ['csv', 'pdf']) $(type).onclick = () => downloadLog(type, csvStatus);
 // Import and export ("Save to a file", "Load from a file"): on Station locations and on My stations and routes, each
 // saying what happened under its own buttons.
 for (const page of ['places', 'mine']) {

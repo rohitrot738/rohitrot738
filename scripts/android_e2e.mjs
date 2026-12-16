@@ -929,7 +929,8 @@ async function main() {
   // the Assistant Loco Pilot, the Previous Guard and the radio in turn; an empty line; then the log, a line of its
   // column names and a row for each entry. The halt where the train stood has the remark chosen from the dropdown.
   const csvLines = csvFiles.length ? quiet(() => shell(`cat /sdcard/Download/${csvFiles[0]}`)).replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
-  const logAt = csvLines.indexOf('Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark');
+  const csvLogHead = 'Station,Station Code,Halt/Pass,Arrival,Departure,Passing speed (km/h),Top speed on the way (km/h),Remark';
+  const logAt = csvLines.indexOf(csvLogHead);
   const csvTop = logAt < 0 ? csvLines : csvLines.slice(0, logAt), csvRows = logAt < 0 ? [] : csvLines.slice(logAt + 1);
   const emptyDetails = [
     'Date,,,Commodity,,,Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG',
@@ -978,8 +979,9 @@ async function main() {
   await clockCheck(page, 'normal-font');
   await clockSizesCheck(page);
 
-  // ---- Clearing the log starts over from the route screen, with empty boxes.
-  await page.run(`window.confirm = () => true; document.getElementById('clear').click();`);
+  // ---- Clearing the log starts over from the route screen, with empty boxes; the journey goes to Log history.
+  const loggedBefore = await page.run(`const before = JSON.parse(localStorage.getItem('trainlog') || '[]').length;
+    window.confirm = () => true; document.getElementById('clear').click(); return before;`);
   await sleep(800);
   const cleared = await page.run(`return {screens: [document.getElementById('route-screen').hidden, document.getElementById('main-screen').hidden], origin: document.getElementById('origin').value,
     entries: document.getElementById('log').children.length, saved: localStorage.getItem('safar-route'), speed: localStorage.getItem('safar-speed'),
@@ -988,6 +990,53 @@ async function main() {
     'Clear log goes back to the route screen, with empty boxes', JSON.stringify(cleared));
   check(cleared.speed === null && cleared.summary === 'Speed: no record yet', 'Clear log clears the speed record too', JSON.stringify([cleared.speed, cleared.summary]));
   shot('route-screen-after-clear');
+
+  // ---- Log history, from the menu: the journey just cleared is there whole, a card with its entries and its log (seen
+  // with a tap), and its CSV download saves it as it was (the train details at its top, then its whole log), named for
+  // when the journey began. Back returns to the route screen.
+  await tap(page, '#menu-open');
+  await sleep(700);
+  await tap(page, '#menu-history');
+  await sleep(700);
+  const historySeen = await page.run(`const kept = JSON.parse(localStorage.getItem('safar-log-history') || '[]');
+    const cards = document.querySelectorAll('#history-list .journey');
+    return {page: !document.getElementById('page-history').hidden, kept: kept.length, rows: kept[0] ? kept[0].rows.length : 0,
+      cards: cards.length, line: cards[0] ? cards[0].children[1].textContent : '',
+      name: kept[0] ? logFileName('csv', new Date(journeyStart(kept[0]))) : ''};`);
+  check(historySeen.page && loggedBefore > 0 && historySeen.kept === 1 && historySeen.rows === loggedBefore && historySeen.cards === 1 &&
+    historySeen.line.endsWith(`${loggedBefore} ${loggedBefore === 1 ? 'entry' : 'entries'}`),
+    'Clear log keeps the whole journey in Log history, shown there from the menu', JSON.stringify([loggedBefore, historySeen]));
+  await page.run(`const card = document.querySelector('#history-list .journey');
+    if (card) { card.querySelector('details').open = true; card.scrollIntoView({block: 'start'}); }`);
+  await sleep(800);
+  shot('log-history');
+  quiet(() => shell('rm -f /sdcard/Download/train-log-*.csv'));
+  if (historySeen.cards) {
+    await page.run(`document.querySelector('#history-list .journey .buttons button').scrollIntoView({block: 'center'});`);
+    await sleep(600);
+    await tap(page, '#history-list .journey .buttons button');
+  }
+  let keptFiles = [];
+  for (let wait = 0; wait < 10 && !keptFiles.length; wait++) {
+    await sleep(1000);
+    keptFiles = quiet(() => shell('ls -1 /sdcard/Download')).split('\n').map(name => name.trim()).filter(name => /^train-log-.*\.csv$/.test(name));
+  }
+  // (Android adds a number to the name when it is taken: the CSV saved from the main screen may have had this name.)
+  const keptNote = await page.run(`const card = document.querySelector('#history-list .journey'); return card ? card.lastChild.textContent : '';`);
+  check(keptFiles.length === 1 && historySeen.name && keptFiles[0].startsWith(historySeen.name.replace(/\.csv$/, '')) &&
+    keptNote === `Saved to Download: ${keptFiles[0]}`,
+    "Log history's CSV download saves the journey kept in the Download folder, named for when it began, and says so",
+    `${keptFiles.join(', ') || 'nothing there'}; ${keptNote}`);
+  const keptLines = keptFiles.length ? quiet(() => shell(`cat "/sdcard/Download/${keptFiles[0]}"`)).replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
+  const keptAt = keptLines.indexOf(csvLogHead);
+  check(keptAt >= 0 && JSON.stringify(keptLines.slice(0, keptAt)) === JSON.stringify(emptyDetails) && keptLines.length - keptAt - 1 === loggedBefore &&
+    keptLines[keptAt + 1] === csvRows[0], "the CSV from Log history has the journey's train details, then its whole log",
+    `${keptLines.length - keptAt - 1} rows; ${keptLines[keptAt + 1] || keptLines.slice(0, 12).join(' / ')}`);
+  shot('log-history-csv');
+  await tap(page, '#back-history');
+  await sleep(700);
+  check(await page.run(`return document.getElementById('page-history').hidden && !document.getElementById('route-screen').hidden;`),
+    'Back from Log history returns to the route screen');
 
   // ---- A station of the user's own, at the phone's location, and a route made by hand with it: both stay on the
   // phone, and the route comes back with the app. They are on their own page, opened from the route screen.

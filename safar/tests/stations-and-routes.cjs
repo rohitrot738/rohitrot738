@@ -868,7 +868,9 @@ module.exports = async () => {
   assert.equal(fresh.elements['via-row-1'].hidden, true);
   assert.equal(fresh.elements['add-via'].hidden, false);
   assert.equal(fresh.elements['route-details'].hidden, true);
-  assert.equal(fresh.elements['route-status'].textContent, 'Log cleared. Choose the route of the next journey.');
+  assert.equal(fresh.elements['route-status'].textContent, 'Log cleared and kept in Log history (in the menu). Choose the route of the next journey.');
+  // The journey went to Log history whole (log-history.cjs).
+  assert.equal(JSON.parse(fresh.store.get('safar-log-history'))[0].rows.length, JSON.parse(freshLog).length);
 
   chosen.elements['route-none'].onclick();
   assert.match(chosen.elements['route-choice'].textContent, /^0 \/ 5 station/);

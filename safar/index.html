@@ -11,6 +11,7 @@
 <div id="menu-shade" hidden></div>
 <nav id="menu" aria-label="Menu" hidden>
   <button id="menu-train" type="button">🚆 Train details</button>
+  <button id="menu-history" type="button">🗂️ Log history</button>
   <button id="menu-settings" type="button">⚙️ Settings</button>
   <button id="menu-profile" type="button">👤 Profile</button>
   <button id="menu-mine" type="button">🚉 My stations and routes</button>
@@ -181,6 +182,13 @@
   <div id="td-status" class="small">Each box is kept as soon as it is filled in.</div>
 </div>
 </section>
+<section class="page" id="page-history" hidden>
+<div class="page-bar"><button id="back-history" class="alt" type="button">← Back</button><b>Log history</b></div>
+<div class="card small">When Clear log is pressed on the main screen, the whole journey comes here: its log and its train details. The last 10 journeys are kept on this phone, newest first. Each one's log can be seen again, or downloaded as CSV or PDF.</div>
+<div class="card small" id="history-status" hidden></div>
+<div class="card small" id="history-empty">No journey kept yet.</div>
+<div id="history-list"></div>
+</section>
 <section class="page" id="page-settings" hidden>
 <div class="page-bar"><button id="back-settings" class="alt" type="button">← Back</button><b>Settings</b></div>
 <div class="card">
@@ -314,14 +322,14 @@
 </section>
 <section class="page" id="page-privacy" hidden>
 <div class="page-bar"><button id="back-privacy" class="alt" type="button">← Back</button><b>Privacy policy</b></div>
-<div class="card small">Last updated 15 December 2026. Safar Saathi ("the app") logs the stations a train halts at or passes, from the phone's location. This policy says what the app does with information about you. Questions, requests and complaints: <b>araj5945@gmail.com</b>.</div>
+<div class="card small">Last updated 16 December 2026. Safar Saathi ("the app") logs the stations a train halts at or passes, from the phone's location. This policy says what the app does with information about you. Questions, requests and complaints: <b>araj5945@gmail.com</b>.</div>
 <div class="card">
   <b>Kept on your phone only</b>
   <ul>
     <li>Your location. From Start to Stop the app reads the phone's location (GPS or network) to find the stations, halts and passes and the speed, with the screen off too, while a notification shows that a journey is being logged. The last positions of a journey going on are kept until it stops, so that it carries on if Android closes the app.</li>
-    <li>The journey log (stations, times, speeds, the place of a stop between stations, and your remarks on stops), the train details you fill in (which can name the crew, with their IDs and CUG numbers), the speed record, your own stations and routes, the station locations you changed, your profile (name, mobile number, email) and your settings.</li>
+    <li>The journey log (stations, times, speeds, the place of a stop between stations, and your remarks on stops), the train details you fill in (which can name the crew, with their IDs and CUG numbers), the speed record, the journeys kept in Log history (the last 10, each with its log and its train details, until you delete them), your own stations and routes, the station locations you changed, your profile (name, mobile number, email) and your settings.</li>
   </ul>
-  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV file (with the train details at its top) go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
+  <p>None of this is sent to the app's maker or to anyone else. It leaves the phone only when you choose: "Save to a file" and the journey's CSV and PDF files (with the train details at their top) go to the Download folder, and what happens to such a file then is up to you. Uninstalling the app, or clearing its data in Android's settings, deletes all of it.</p>
 </div>
 <div class="card">
   <b>Scan BPC and Scan LP/ALP</b>
@@ -438,6 +446,7 @@
 <script src="js/bpc.js"></script>
 <script src="js/crew.js"></script>
 <script src="js/pdf.js"></script>
+<script src="js/history.js"></script>
 <script src="js/main.js"></script>
 <script src="js/clock.js"></script>
 <script src="js/clock-sizes.js"></script>
