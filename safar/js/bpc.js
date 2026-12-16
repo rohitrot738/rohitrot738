@@ -104,8 +104,8 @@ function readBpc(read) {
     .flatMap(r => r.cells).map(c => /^\s*(\d{11})\s*$/.exec(c.text)?.[1]).find(Boolean);
   found.bpc = coded || (number && /^\d{8,14}$/.test(number) ? number : alone);
 
-  // Issued: the date after "Date". Valid up to: a later date on the page, within 120 days (the BPC prints "valid
-  // for 35 days i.e. upto 05-01-2027"), the nearest to its "valid"/"upto"; written as the guard writes it, from - to.
+  // Issued: the date after "Date". Valid up to (the Validity): a later date on the page, within 120 days (the BPC
+  // prints "valid for 35 days i.e. upto 05-01-2027"), the nearest to its "valid"/"upto".
   const issuedAt = value(/\bDate\b/i, DATE);
   const issued = issuedAt && bpcDate(issuedAt[1], issuedAt[2], issuedAt[3]);
   if (issued) found.issued = issued;
@@ -119,7 +119,7 @@ function readBpc(read) {
     }
   });
   if (validRow !== undefined) later.sort((p, q) => Math.abs(p.r - validRow) - Math.abs(q.r - validRow));
-  if (later.length) found.validity = issued ? `${dmy(issued)} to ${dmy(later[0].date)}` : `upto ${dmy(later[0].date)}`;
+  if (later.length) found.validity = later[0].date;
 
   // Issued by (exam point/division/railway): what follows the label, without "(Twin Depot)"; else a cell ending in a
   // railway zone above the train's details that is not the base depot's.
@@ -135,10 +135,10 @@ function readBpc(read) {
 
   const type = rows.map(r => /\b(Twin|Single)\s*Pipe\s*Rake\b(?!s)/i.exec(r.text)).find(Boolean);
   if (type) found.bptype = type[1][0].toUpperCase() + type[1].slice(1).toLowerCase();
-  // A share, as the guard writes it: 18.75%, 100% (the BPC prints 100.00).
+  // A share, as its box keeps it, its % beside the box: 18.75, 100 (the BPC prints 100.00).
   const percent = (m, low) => {
     const v = m && parseFloat(m[1].replace(',', '.'));
-    return Number.isFinite(v) && v >= low && v <= 100 ? `${v}%` : undefined;
+    return Number.isFinite(v) && v >= low && v <= 100 ? String(v) : undefined;
   };
   found.bmbs = percent(value(/KBD\s*BMBS\s*(?:%|9b|96)?/i, String.raw`(\d{1,3}(?:[.,]\d{1,2})?)(?![\d])`), 0);
   found.bp = percent(value(/Brake\s*Pow[eo]r(?!\s*Cert)\s*(?:%|9b|96)?/i, String.raw`(\d{2,3}(?:[.,]\d{1,2})?)(?![\d])`), 30);

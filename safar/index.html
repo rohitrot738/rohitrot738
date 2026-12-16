@@ -93,6 +93,7 @@
 <div class="card" id="next">Next station: press Start</div>
 <button id="details-open" class="alt" type="button">Train details</button>
 <button id="csv" class="alt">CSV download</button>
+<button id="pdf" class="alt">PDF download</button>
 <button id="clear" class="alt">Clear log</button>
 <div class="card small" id="csv-status" hidden></div>
 <details class="card" id="speed-card"><summary id="speed-summary">Speed: no record yet</summary><div id="speed-graph"></div><div class="small" id="speed-notes"></div></details>
@@ -130,15 +131,16 @@
   <label for="td-bpc">OPRS/BPC No</label><input id="td-bpc" autocomplete="off">
   <label for="td-bpcfrom">BPC Issued From</label><input id="td-bpcfrom" autocomplete="off" autocapitalize="characters">
   <label for="td-issued">Issue Date</label><input id="td-issued" type="date">
-  <label for="td-validity">Validity</label><input id="td-validity" autocomplete="off">
+  <label for="td-validity">Validity</label><input id="td-validity" type="date">
   <label for="td-load">Load</label><input id="td-load" autocomplete="off" placeholder="For example 58 BOXN">
   <label for="td-commodity">Commodity</label><input id="td-commodity" autocomplete="off">
-  <label for="td-ex">Ex</label><input id="td-ex" autocomplete="off" autocapitalize="characters">
+  <label for="td-ex">Ex Station/Siding</label><textarea id="td-ex" rows="1" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Code or name, e.g. DDU"></textarea>
+  <div class="suggest" id="td-ex-options"></div>
   <label for="td-tonnage">Tonnage (T)</label><input id="td-tonnage" autocomplete="off" inputmode="decimal">
-  <label for="td-bp">BP percentage</label><input id="td-bp" autocomplete="off" placeholder="For example 100%">
-  <label for="td-bmbs">BMBS</label><input id="td-bmbs" autocomplete="off">
+  <label for="td-bp">BP percentage</label><span class="unit-box"><input id="td-bp" autocomplete="off" inputmode="decimal" placeholder="e.g. 100"><span class="unit">%</span></span>
+  <label for="td-bmbs">BMBS</label><span class="unit-box"><input id="td-bmbs" autocomplete="off" inputmode="decimal" placeholder="e.g. 16.67"><span class="unit">%</span></span>
   <label for="td-bptype">BP Type</label><input id="td-bptype" autocomplete="off" placeholder="For example Twin">
-  <label for="td-speed">Speed</label><input id="td-speed" autocomplete="off">
+  <label for="td-speed">Speed</label><span class="unit-box"><input id="td-speed" autocomplete="off" placeholder="e.g. 75"><span class="unit">kmph</span></span>
   <label for="td-gdrdate">GDR Date</label><input id="td-gdrdate" type="date">
   <label for="td-gdr">GDR Station/Siding</label><textarea id="td-gdr" rows="1" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="Code or name, e.g. DDU"></textarea>
   <div class="suggest" id="td-gdr-options"></div>
@@ -435,6 +437,7 @@
 <script src="js/scan.js"></script>
 <script src="js/bpc.js"></script>
 <script src="js/crew.js"></script>
+<script src="js/pdf.js"></script>
 <script src="js/main.js"></script>
 <script src="js/clock.js"></script>
 <script src="js/clock-sizes.js"></script>

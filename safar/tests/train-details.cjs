@@ -22,12 +22,19 @@ module.exports = async () => {
   const boxesOf = app => FIELDS.map(([key]) => app.elements['td-' + key].value);
   const emptyForm = FIELDS.map(([key]) => key === 'date' ? today : '');
 
-  // ---- The page: from the menu and from the main screen, each field a name beside its box; four of them dates. The
-  // GDR's place, a box of as many lines as its words take, has its list of stations and sidings under it.
-  for (const [key] of FIELDS)
-    assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label><${key === 'gdr' ? 'textarea' : 'input'} id="td-${key}"`), key);
-  for (const key of ['date', 'issued', 'locodue', 'gdrdate']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
+  // ---- The page: from the menu and from the main screen, each field a name beside its box; five of them dates. The
+  // places (the GDR's, Ex), each a box of as many lines as its words take, have their lists of stations and sidings
+  // under them. Speed, BP percentage and BMBS have their units in their boxes.
+  const placeKeys = ['gdr', 'ex'], units = {bp: '%', bmbs: '%', speed: 'kmph'};
+  for (const [key] of FIELDS) {
+    assert.match(html, new RegExp(`<label for="td-${key}">[^<]+</label>${units[key] ? '<span class="unit-box">' : ''}` +
+      `<${placeKeys.includes(key) ? 'textarea' : 'input'} id="td-${key}"`), key);
+  }
+  for (const key of ['date', 'issued', 'locodue', 'validity', 'gdrdate']) assert.match(html, new RegExp(`<input id="td-${key}" type="date">`), key);
   assert.match(html, /<label for="td-gdrdate">GDR Date<\/label><input id="td-gdrdate" type="date">\n  <label for="td-gdr">GDR Station\/Siding<\/label><textarea id="td-gdr" rows="1" [^>]*><\/textarea>\n  <div class="suggest" id="td-gdr-options"><\/div>/);
+  assert.match(html, /<label for="td-ex">Ex Station\/Siding<\/label><textarea id="td-ex" rows="1" [^>]*><\/textarea>\n  <div class="suggest" id="td-ex-options"><\/div>/);
+  for (const [key, unit] of Object.entries(units))
+    assert.match(html, new RegExp(`<input id="td-${key}" [^>]*><span class="unit">${unit}</span></span>`), key);
   // The page has the train's own fields in the order of the CSV's two tables (the user's): Loco Due under Loco Shed,
   // BPC Issued From under OPRS/BPC No.
   const crewKey = /^(lp|alp|guard)-|^vhf$/;
@@ -52,7 +59,7 @@ module.exports = async () => {
   assert.equal(el('td-trainno').value, ' 12345  UP ');  // not changed under the fingers
   el('td-save').onclick();
   assert.equal(el('td-trainno').value, '12345 UP');
-  const dates = {date: '2026-12-12', issued: '2026-12-06', locodue: '2026-12-20', gdrdate: '2026-12-14'};
+  const dates = {date: '2026-12-12', issued: '2026-12-06', locodue: '2026-12-20', validity: '2027-01-09', gdrdate: '2026-12-14'};
   const filled = Object.fromEntries(FIELDS.map(([key], i) => [key, dates[key] || `${key} ${i}`]));
   for (const [key] of FIELDS) el('td-' + key).value = filled[key];
   el('td-vhf').oninput();
@@ -66,6 +73,27 @@ module.exports = async () => {
   }
   const partly = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train-details', JSON.stringify({engine: '33049', shed: 7})]]);
   assert.deepEqual(boxesOf(partly), FIELDS.map(([key]) => key === 'engine' ? '33049' : ''));
+  // As an older app kept them: the Validity as text (its last date is the date, day first), a number with its unit (the
+  // number alone, its unit beside the box). A Validity with no date in it is left out.
+  for (const [older, boxes] of [
+    [{validity: '03/10/2026 to 07/11/2026', bp: '100%', bmbs: '16.67 %', speed: '75 kmph'}, {validity: '2026-11-07', bp: '100', bmbs: '16.67', speed: '75'}],
+    [{validity: 'upto 6-2-27', speed: '75/65 KMPH'}, {validity: '2027-02-06', speed: '75/65'}],
+    [{validity: '31/02/2026', speed: '60 km/h'}, {speed: '60'}],
+    [{validity: '35 days', bp: '%'}, {}]]) {
+    const old = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), [['safar-train-details', JSON.stringify(older)]]);
+    assert.deepEqual(boxesOf(old), FIELDS.map(([key]) => boxes[key] || (key === 'date' && !Object.keys(boxes).length ? today : '')), JSON.stringify(older));
+  }
+  // A unit typed after a number is not kept twice: the box keeps the number alone (and shows it so with Save).
+  for (const [key, typed, kept] of [['speed', '75 kmph', '75'], ['speed', '75KMPH', '75'], ['bp', '100 %', '100'], ['bmbs', '18.75%', '18.75'],
+    ['speed', '75', '75'], ['load', '58 BOXN 100%', '58 BOXN 100%']]) {
+    el('td-' + key).value = typed;
+    el('td-' + key).oninput();
+    assert.equal(JSON.parse(app.store.get('safar-train-details'))[key], kept, typed);
+    el('td-save').onclick();
+    assert.equal(el('td-' + key).value, kept, typed);
+    el('td-' + key).value = filled[key];
+    el('td-' + key).oninput();
+  }
   // A full phone says so.
   const keep = app.context.localStorage.setItem;
   app.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
@@ -98,20 +126,21 @@ module.exports = async () => {
   const trip = [
     {name: 'Native Station', id: 'NAT', source: 'DataMeet + project fallback', near: 40, type: 'pass', t: Date.UTC(2026, 10, 13, 5, 0)},
     {name: 'Halt', id: 'HLT', source: 'OpenStreetMap', near: 60, type: 'halt', arr: Date.UTC(2026, 10, 13, 5, 10), dep: Date.UTC(2026, 10, 13, 5, 12), remark: 'ACP'}];
-  const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', locodue: '2026-12-20', validity: '06/12/2026 to 09/01/2027',
+  const someDetails = {date: '2026-12-12', trainno: 'GPTH', engine: '33049 + 33240', issued: '2026-12-06', locodue: '2026-12-20', validity: '2027-01-09',
+    ex: 'TEST SIDING NEAR DDU (DDUX)', bp: '97.92', bmbs: '18.75%', speed: '75/65',
     gdrdate: '2026-12-14', gdr: 'PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR', 'lp-name': 'Ramesh "Babu" Kumar', vhf: '5'};
   const withDetails = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
     [['trainlog', JSON.stringify(trip)], ['safar-train-details', JSON.stringify(someDetails)]]);
   const tables = [
     'Date,"12/12/2026",,Commodity,',
-    'Train No,"GPTH",,Ex,',
+    'Train No,"GPTH",,Ex,"TEST SIDING NEAR DDU (DDUX)"',
     'Engine No,"33049 + 33240",,Tonnage (T),',
-    'Loco Shed,,,BP percentage,',
-    'Loco Due,"20/12/2026",,BMBS,',
+    'Loco Shed,,,BP percentage,"97.92%"',
+    'Loco Due,"20/12/2026",,BMBS,"18.75%"',
     'OPRS/BPC No,,,BP Type,',
-    'BPC Issued From,,,Speed,',
+    'BPC Issued From,,,Speed,"75/65 kmph"',
     'Issue Date,"06/12/2026",,GDR,"14/12/2026, PT.DEEN DAYAL UPADHYAYA JN. (DDU), ECR"',
-    'Validity,"06/12/2026 to 09/01/2027",,Last Vehicle,',
+    'Validity,"09/01/2027",,Last Vehicle,',
     'Load,,,Sign ON,'];
   const crew = [
     'Loco Pilot Name,Loco Pilot H/Q,Loco Pilot ID,LP CUG', '"Ramesh ""Babu"" Kumar",,,',
@@ -150,6 +179,10 @@ module.exports = async () => {
   // What was filled in with a comma or quotes in it stays in its own cell.
   const awkward = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['safar-train-details', JSON.stringify({ex: 'DDU, "yard" 2'})]]);
   assert.equal(awkward.context.logCsv().split('\n')[1], 'Train No,,,Ex,"DDU, ""yard"" 2",,,,,');
+  // A unit goes after a number only: words written in a box with a unit are written as they are.
+  const csvWords = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]),
+    [['safar-train-details', JSON.stringify({bp: 'NA', bmbs: '12', speed: 'not given'})]]).context.logCsv();
+  for (const cell of ['BP percentage,"NA",', 'BMBS,"12%",', 'Speed,"not given",']) assert.ok(csvWords.includes(cell), cell);
   // The station's code: an OpenStreetMap station's own when it has one, never the app's names for its stations
   // (OSM:..., MY:...); a stop on the way has none.
   const codes = setup(stationFetcher([['NAT', 'Native Station', 28, 77]]), [['trainlog', JSON.stringify([
@@ -251,6 +284,23 @@ module.exports = async () => {
   g['td-gdr-options'].children = [{}];                // "Empty the form" empties the list too
   g['td-clear'].onclick();
   assert.deepEqual([g['td-gdr'].value, g['td-gdrdate'].value, places()], ['', '', []]);
+  // Ex: a station or a siding the same way, with a list of its own and no date; each box lists for itself.
+  const ex = g['td-ex'], exPlaces = () => g['td-ex-options'].children.map(option => option.textContent);
+  ex.value = 'kur';
+  ex.oninput();
+  await flush();
+  assert.deepEqual([exPlaces(), places()], [['KHURDA ROAD JN. (KUR), ECoR', 'ADB COAL HANDLING PLANT (KUR)'], []]);
+  g['td-ex-options'].children[0].onclick();
+  assert.deepEqual([ex.value, exPlaces(), JSON.parse(gdrApp.store.get('safar-train-details')).ex, g['td-gdr'].value],
+    ['KHURDA ROAD JN. (KUR), ECoR', [], 'KHURDA ROAD JN. (KUR), ECoR', '']);
+  // As tall as its words, and one line of them, as the GDR's.
+  Object.assign(ex, {offsetParent: {}, scrollHeight: 64, offsetHeight: 42, clientHeight: 40});
+  ex.value = 'khurda\n';
+  ex.oninput();
+  assert.deepEqual([ex.style.height, ex.value], ['66px', 'khurda']);
+  g['td-ex-options'].children = [{}];
+  g['td-clear'].onclick();
+  assert.deepEqual([ex.value, exPlaces()], ['', []]);
   // Typed before the list is there: the app's stations at once, then the list's too once it has come. A list that
   // did not come is asked for again the next time, the app's stations listed meanwhile.
   irAsked = 0;

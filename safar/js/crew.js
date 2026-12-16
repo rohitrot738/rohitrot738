@@ -13,12 +13,15 @@ const CREW_FIELDS = ['lp-name', 'lp-hq', 'lp-id', 'lp-cug', 'alp-name', 'alp-hq'
 // a reader's letters in it (O for 0, l for 1); on the next line too.
 const CREW_MOBILE = String.raw`(?:\s*[(\[{]?\s*\+?\s*([\dOoIl|SB][\dOoIl|SB ]{8,14}[\dOoIl|SB]))?`;
 // A crew line's crew ID, designation and mobile number, as a reader can read them: a bracket as ( [ or {, or not at
-// all, the one after the number as a J too; the dash as - – — ~ : . _ | or none; a reader's letters in the numbers.
-// The designation, if it was read, is on the crew ID's line (else a line whose designation was not read would take
-// the next one's name for it). The name is what is before them on the line (crewName).
+// all, the one after the number as a J too; the dash as - – — ~ : . _ | or none; a reader's letters in the numbers,
+// and a mark or a space read in the crew ID's four digits, right after its letters (XYZ1:234, XYZ12 34; not a time
+// after a word: AT 14:28). The designation, if it was read, is on the crew ID's line (else a line whose designation
+// was not read would take the next one's name for it). The name is what is before them on the line (crewName).
 const CREW_LINE = new RegExp(
   // 1, 2: the crew ID: the lobby's letters (with whatever was run into them: crewLobby) and the number
-  String.raw`[(\[{]?[^\S\n]*([A-Z]{2,10})[^\S\n]*(\d[\dOoIl|SB]{2,5}|[Il|]\d{2,5})(?![\dA-IK-Za-ik-z])` +
+  String.raw`[(\[{]?[^\S\n]*([A-Z]{2,10})[^\S\n]*(` +
+  String.raw`(?<=[A-Z])\d(?:[.,:' ][\dOoIl|SB]{3}|[\dOoIl|SB][.,:' ][\dOoIl|SB]{2}|[\dOoIl|SB]{2}[.,:' ][\dOoIl|SB])` +
+  String.raw`|\d[\dOoIl|SB]{2,5}|[Il|]\d{2,5})(?![\dA-IK-Za-ik-z])` +
   String.raw`[^\S\n]*[)\]}Jj]?[^\S\n]*[-–—~:._|]*[^\S\n]*` +
   // 3: the designation (with a reader's 1 or | for its L: 1PG)
   String.raw`(?:([A-Za-z1|][A-Za-z.]{1,7})(?![A-Za-z]))?` +
@@ -32,6 +35,12 @@ const CREW_NEXT = new RegExp(String.raw`^[^\S\n]*\n[^\S\n]*[-–—~:._|]*[^\S\n
 function crewRole(designation) {
   const d = designation.toUpperCase().replace(/[1I|](?=P)/g, 'L').replace(/[^A-Z]/g, '');
   return /ALP|ASST|ASSISTANT/.test(d) ? 'alp' : /LP|LOCO|PILOT/.test(d) ? 'lp' : null;
+}
+// A designation read with a letter lost, whose it is not sure: PG (LPG, or a passenger guard's PG), PM, PP, PS, LG
+// and the like are likely the Loco Pilot's, AP and SAP the Assistant's; null for any other.
+function crewHint(designation) {
+  const d = designation.toUpperCase().replace(/[^A-Z]/g, '');
+  return /^(?:P[GMPS]|L[GMPS])$/.test(d) ? 'lp' : /^S?AP$/.test(d) ? 'alp' : null;
 }
 // A name as CMS writes it, out of what is before the crew ID on its line: without CMS's marks ((DFC), its brackets
 // read or not: (DFC, DFC)), the list's heading or a reader's stray marks; capitals, single spaces; its number after it
@@ -69,10 +78,10 @@ function crewLobby(letters, codes) {
 }
 
 // The Loco Pilot's and the Assistant Loco Pilot's details in what the scanner read, {key: value} for the boxes it has
-// something for: the first line of each designation, read top to bottom. A line whose designation was not read, but
-// with a mobile number as a crew line has, or a name of two words or more, is the one of the two that was not read:
-// the Loco Pilot (CMS lists them first), then the Assistant; a note says so. What the scanner read, its rows top to
-// bottom, comes with them (seen).
+// something for: the first line of each designation, read top to bottom. A line whose designation was not read, or
+// not clearly (crewHint), but with a mobile number as a crew line has, or a name of two words or more, is one of the
+// two that was not read: the one its designation likely is, else the Loco Pilot (CMS lists them first), then the
+// Assistant; a note says so. What the scanner read, its rows top to bottom, comes with them (seen).
 function readCrew(read) {
   const codes = new Set([...stations.map(stationCode), ...(irCodes || []).map(p => p.code)]);
   const seen = bpcRows(read).map(row => row.cells.map(c => c.text).join(' ')).join('\n');
@@ -90,6 +99,7 @@ function readCrew(read) {
   for (const m of text.matchAll(CREW_LINE)) {
     if (m.index < end) continue;
     let [, letters, number, designation, mobile] = m;
+    number = number.replace(/[.,:' ]/g, '');
     // The name: from the line's start, or the end of a crew line before it on the line.
     const before = text.slice(Math.max(end, text.lastIndexOf('\n', m.index - 1) + 1), m.index);
     end = m.index + m[0].length;
@@ -98,11 +108,11 @@ function readCrew(read) {
       [, designation, mobile] = next;
       end += next[0].length;
     }
-    // Whose: the designation's (null: someone else's, as a guard's), or not read (undefined): none, or a word in small
-    // letters, which CMS does not write (a reader's misreading).
-    const role = designation ? crewRole(designation) : undefined;
+    // Whose: the designation's (null: someone else's, as a guard's), or not read (undefined): none, a word in small
+    // letters, which CMS does not write (a reader's misreading), or one with a letter lost (its hint).
+    const role = designation ? crewRole(designation) : undefined, hint = role || !designation ? null : crewHint(designation);
     const hq = crewLobby(letters, codes), person = crewName(before);
-    lines.push({who: role || (designation && !/[a-z]/.test(designation) ? null : undefined), details: {
+    lines.push({who: role || (designation && !/[a-z]/.test(designation) && !hint ? null : undefined), hint, details: {
       name: person.replace(/[^A-Z]/g, '').length > 1 ? person : '', hq,
       // the number without a bracket read as an I or l after it (XYZ1234l)
       id: hq + asDigits(number.length > 4 ? number.replace(/[Il|]$/, '') : number), cug: crewNumber(mobile)}});
@@ -110,7 +120,8 @@ function readCrew(read) {
   const crew = {};
   for (const line of lines) if (line.who && !crew[line.who]) crew[line.who] = line;
   for (const line of lines) {
-    const who = line.who === undefined && (line.details.cug || line.details.name.includes(' ')) && ['lp', 'alp'].find(w => !crew[w]);
+    if (line.who !== undefined || !(line.details.cug || line.details.name.includes(' '))) continue;
+    const who = line.hint && !crew[line.hint] ? line.hint : ['lp', 'alp'].find(w => !crew[w]);
     if (who) crew[who] = {...line, guessed: true};
   }
   const found = {}, notes = {};
@@ -118,7 +129,7 @@ function readCrew(read) {
     if (!crew[who]) continue;
     for (const [part, value] of Object.entries(crew[who].details)) if (value) found[`${who}-${part}`] = value;
     if (crew[who].guessed) notes[CREW_FIELDS.find(key => key.startsWith(who + '-') && found[key])] =
-      `Its designation was not read: please check this is the ${who === 'lp' ? 'Loco Pilot' : 'Assistant Loco Pilot'}`;
+      `Its designation was not read clearly: please check this is the ${who === 'lp' ? 'Loco Pilot' : 'Assistant Loco Pilot'}`;
   }
   return Object.defineProperties(found, {notes: {value: notes}, seen: {value: seen}});
 }

@@ -121,8 +121,8 @@ module.exports = async () => {
   // A line whose designation was not read, with a mobile number as a crew line has, is the one of the two that was not
   // read: the Loco Pilot first, as CMS lists them; a note on its first box says so. A word in small letters after the
   // crew ID is no designation CMS writes: a misreading, as if none was read.
-  const lpNote = 'Its designation was not read: please check this is the Loco Pilot';
-  const alpNote = 'Its designation was not read: please check this is the Assistant Loco Pilot';
+  const lpNote = 'Its designation was not read clearly: please check this is the Loco Pilot';
+  const alpNote = 'Its designation was not read clearly: please check this is the Assistant Loco Pilot';
   const guessed = (...crew) => { const found = readCrew(scanned(screen(...crew))); return [plain(found), {...found.notes}]; };
   for (const lp of ['RAM KUMAR II (DFC)(XYZ1234) - (919876543210)', 'RAM KUMAR II (DFC)(XYZ1234) - rhe (919876543210)',
     'RAM KUMAR II (DFC)(XYZ1234) (919876543210)']) {
@@ -145,6 +145,30 @@ module.exports = async () => {
   assert.deepEqual(guessed('MOHAN LAL (XYZ0001) - GG (919000000001)', ALP), [alpOnly, {}]);
   assert.deepEqual(guessed('LOCO NO 31234', ALP), [alpOnly, {}]);
   assert.deepEqual(guessed('i (DFC)(XYZ1234) -', ALP), [alpOnly, {}]);
+  // A designation read with a letter lost is not sure: the one it likely is, if not read, with the note (PG for LPG,
+  // LG, AP for ALP), in any order; left out when that one was read (a passenger guard's PG).
+  assert.deepEqual(guessed('RAM KUMAR II (DFC)(XYZ1234) - PG (919876543210)', ALP), [both, {'lp-name': lpNote}]);
+  assert.deepEqual(guessed('RAM KUMAR II (DFC)(XYZ1234) - LG (919876543210)', ALP), [both, {'lp-name': lpNote}]);
+  assert.deepEqual(guessed(LP, 'SHYAM SUNDAR(DFC)(XYZ5678) - AP (919123456789)'), [both, {'alp-name': alpNote}]);
+  assert.deepEqual(guessed('SHYAM SUNDAR(DFC)(XYZ5678) - AP (919123456789)', 'RAM KUMAR II (DFC)(XYZ1234) - (919876543210)'),
+    [both, {'lp-name': lpNote, 'alp-name': alpNote}]);
+  assert.deepEqual(guessed(LP, ALP, 'HARI OM (XYZ2222) - PG (919000000002)'), [both, {}]);
+  // A mark or a space read in the crew ID's four digits; not a time after a word.
+  for (const id of ['XYZ1:234', 'XYZ12.34', 'XYZ123,4', "XYZ12'34", 'XYZ12 34', 'XYZ1 234']) {
+    assert.deepEqual(crewOf(screen(`RAM KUMAR II (DFC)(${id}) - LPG (919876543210)`, ALP)), both, id);
+  }
+  assert.deepEqual(guessed(LP, 'SIGNED ON AT 14:28', ALP), [both, {}]);
+  assert.deepEqual(guessed('SIGNED ON AT 14:28 (919876543210)', ALP), [alpOnly, {}]);
+  // A screen read as a real one was (made up here): a mark read in the crew ID's number (1:234), and the Loco Pilot's
+  // designation with its L lost (PG, as a passenger guard's is written): taken for the Loco Pilot, who was not read,
+  // with the note.
+  const asRead = [[60, [60, '0.0.1/CMS/JSP/freight/crew-sign-on.do']], [100, [60, 'CrewFirstScreensCrew Login Screen 5)Add-ons']],
+    [140, [60, 'Manag.']], [330, [480, 'You have been signed in Hold Pa']], [390, [460, 'LIST OF ASSOCIATED CREW']],
+    [430, [280, 'RAM KUMAR II (DFCXQWYZ1:234)- PG (919876543210)']], [470, [280, 'SHYAM SUNDAR (DFCXQWYZ5678) - SALP']],
+    [510, [280, '(919123456789)']], [1450, [280, 'Welcome In Crew Management System']], [1500, [330, 'WE WISH YOUASAFE JOURNEY']]];
+  const asReadFound = readCrew(scanned(asRead));
+  assert.deepEqual([plain(asReadFound), {...asReadFound.notes}], [{...both, 'lp-hq': 'QWYZ', 'lp-id': 'QWYZ1234',
+    'alp-hq': 'QWYZ', 'alp-id': 'QWYZ5678'}, {'lp-name': lpNote}]);
   // What the scanner read comes with it: its rows top to bottom, as they were read.
   assert.deepEqual(readCrew(scanned(screen(LP, ALP))).seen.split('\n').slice(3, 7),
     ['You have been signed in Hold Page', 'LIST OF ASSOCIATED CREW -', LP, ALP]);
@@ -231,7 +255,7 @@ module.exports = async () => {
   el('crew-scan').onclick();
   await flush();
   assert.deepEqual(rows().slice(0, 3), [
-    [true, 'Loco Pilot Name', 'RAM KUMAR II', 'Its designation was not read: please check this is the Loco Pilot'],
+    [true, 'Loco Pilot Name', 'RAM KUMAR II', 'Its designation was not read clearly: please check this is the Loco Pilot'],
     [true, 'Loco Pilot H/Q', 'XYZ', 'From the crew ID'],
     [true, 'Loco Pilot ID', 'XYZ1234']]);
   assert.equal(el('crew-list').children.length, 8);
