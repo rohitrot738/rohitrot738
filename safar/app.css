@@ -26,6 +26,11 @@ button{background:var(--accent);color:var(--on-accent)}button.alt{background:var
 .card{background:var(--card);border-radius:10px;padding:10px 12px;margin:8px 0}
 #clock-card{background:#1e293b;color:#e2e8f0}
 .small{color:var(--muted);font-size:13px}
+/* Log history: a card for each journey, its log opened with a tap, its three buttons on one line (on a narrow phone
+   a button's words go on two lines in it). */
+.journey summary{cursor:pointer;margin-top:6px}.journey ol{margin:6px 0 0;padding-left:22px}.journey li{margin:3px 0}
+.journey .buttons{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-top:8px}
+.journey .buttons button{margin:0;padding:10px 6px;font-size:15px}.journey .buttons button:last-child{padding:10px 12px}
 /* The privacy policy and the terms: a card's heading on its own line, its text and list close under it. */
 #page-privacy p,#page-terms p,#page-privacy ul,#page-terms ul{margin:6px 0 0}#page-privacy ul,#page-terms ul{padding-left:22px}
 .suggest{max-height:40vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}

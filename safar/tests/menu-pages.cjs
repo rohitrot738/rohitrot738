@@ -6,7 +6,7 @@ module.exports = async () => {
   // and a route put in use from a page opens the main screen.
   const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));
   await flush();
-  const PAGES = ['train', 'settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms'];
+  const PAGES = ['train', 'history', 'settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms'];
   const screensHidden = app => ['route-screen', 'main-screen'].map(id => app.elements[id].hidden);
   const pagesShown = app => [...PAGES, 'places', 'account'].filter(page => app.elements['page-' + page].hidden === false);
   assert.deepEqual(screensHidden(withMenu), [false, true]);
