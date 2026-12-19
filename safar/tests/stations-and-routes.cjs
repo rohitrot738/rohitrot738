@@ -438,14 +438,17 @@ module.exports = async () => {
 
   // In a tunnel the GPS gives no fixes; the phone gives mobile-tower fixes without a speed instead, hundreds of
   // metres out and often from one place again and again. A speed worked out from them read 0 km/h at 50 km/h (and
-  // 592 km/h for the jump into the tunnel): now the dial shows — for them, and they start no stop, nor does a
-  // silence between two of them, so no halt is logged in the tunnel. Out of it, the GPS speed shows again.
+  // 592 km/h for the jump into the tunnel). For 30 s after the last GPS fix they are left out (weak-gps.cjs), so the
+  // dial keeps its reading; then the dial shows — for them, and they start no stop, nor does a silence between two
+  // of them, so no halt is logged in the tunnel. Out of it, the GPS speed shows again.
   const tunnel = await slowTrip([['TST', 'Test Station', 28.2, 77]], [[27.95, 100000, 14], [27.9513, 110000, 14], [27.9526, 120000, 14]]);
   assert.equal(tunnel.elements.speed.textContent, '50');
-  tunnel.watches[0].success(fix(27.96, 125000, null, 300));          // 823 m on in 5 s
-  assert.equal(tunnel.elements.speed.textContent, '—');
+  tunnel.watches[0].success(fix(27.96, 125000, null, 300));          // 823 m on in 5 s: left out
+  assert.equal(tunnel.elements.speed.textContent, '50');
+  assert.match(tunnel.elements.status.textContent, /^Location found \(±10 m\)/);
   for (let t = 130000; t <= 165000; t += 5000) tunnel.watches[0].success(fix(27.96, t, null, 300));
-  assert.equal(tunnel.elements.speed.textContent, '—');
+  assert.equal(tunnel.elements.speed.textContent, '—');               // taken from 155000 on, 35 s after the GPS
+  assert.match(tunnel.elements.status.textContent, /^Location found \(±300 m\)/);
   assert.equal(tunnel.elements['live-stop'].hidden, true);
   tunnel.watches[0].success(fix(27.96, 185000, null, 300));          // the same place after 20 s of silence
   assert.equal(tunnel.elements['live-stop'].hidden, true);

@@ -247,6 +247,7 @@ try {
       }
       if (saved.mode) $('mode').value = saved.mode;
       if (saved.last && Number.isFinite(saved.last.t) && Number.isFinite(saved.last.lat) && Number.isFinite(saved.last.lon)) last = saved.last;
+      if (last && last.acc <= ROUGH_ACCURACY) lastFineAt = last.t;
       // The page was opened again during a journey (Android may close and reopen it while the screen is off). The
       // journey goes on from the last fix it had: the native side keeps the fixes of the time between, and they
       // are taken from there.

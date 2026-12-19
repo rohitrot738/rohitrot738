@@ -280,7 +280,7 @@ function stop() {
     decideClosed(true);
   }
   watchId = null; last = null; state = {}; pending = []; latestPosition = null; routeIndex = null;
-  heading = null; headingFrom = null; lastActive = null; openStop = null; leaving = false;
+  heading = null; headingFrom = null; lastActive = null; openStop = null; leaving = false; lastFineAt = -Infinity;
   closed = []; recent = []; loggedStops = [];
   liveStop = null; showLiveStop(0);
   forgetPendingRemarks();

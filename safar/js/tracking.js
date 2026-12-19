@@ -260,12 +260,45 @@ function logVisit(key, s, v) {
   if (s.code) station.code = s.code;
   if (halts.length) {
     for (const stop of halts) loggedStops.push(stop.start);
-    addLog({...station, type: 'halt', arr: Math.min(...halts.map(stop => stop.start)), dep: Math.max(...halts.map(stop => stop.end))});
+    addStation({...station, type: 'halt', arr: Math.min(...halts.map(stop => stop.start)), dep: Math.max(...halts.map(stop => stop.end))}, s);
   } else {
     // A station passed keeps the speed it was passed at.
-    addLog({...station, type: 'pass', t: v.bestT, ...(Number.isFinite(v.bestV) ? {kmh: Math.round(v.bestV * 3.6)} : {})});
+    addStation({...station, type: 'pass', t: v.bestT, ...(Number.isFinite(v.bestV) ? {kmh: Math.round(v.bestV * 3.6)} : {})}, s);
   }
   recent.push({key, enter: v.enter, exit: v.exit ?? null, ring: ring(v.bestD)});
+}
+
+// A station is written once each time the train is there. Weak GPS can make a visit seem to end and begin again
+// while the train stands or crawls near the station, and the station was written again and again (four times in
+// half an hour once, three of them as passed while the train stood 1.3 km before it). So an entry for the station
+// written last (no other station since), within REPEAT_GAP of it, joins that entry instead of being written anew:
+// - a pass after its pass: the closer of the two is kept, in its own place (after the stops on the way before it);
+// - a halt after its pass: the halt takes the place of the pass;
+// - after its halt, a halt or a pass: one halt, with the stops on the way written between them, when all of those
+//   are within SLOW_REACH of the station (the train stood there all along); else the train went away and came back,
+//   and the entry is written anew.
+function addStation(e, s) {
+  let at = log.length - 1;
+  while (at >= 0 && !log[at].id) at--;
+  const before = log[at];
+  if (!before || before.id !== e.id || entryStart(e) - entryEnd(before) > REPEAT_GAP) { addLog(e); return; }
+  const between = log.slice(at + 1), near = [before.near, e.near].filter(Number.isFinite);
+  if (before.type === 'pass') {
+    if (e.type === 'pass' && !(e.near < before.near)) return;
+    log.splice(at, 1);
+    addLog(e);
+  } else if (!between.every(w => Number.isFinite(w.lat) && Number.isFinite(w.lon) && dist(w.lat, w.lon, s.lat, s.lon) <= SLOW_REACH)) {
+    addLog(e);
+  } else {
+    const stays = [before, ...between, ...(e.type === 'halt' ? [e] : [])];
+    before.arr = Math.min(...stays.map(x => x.arr));
+    before.dep = Math.max(...stays.map(x => x.dep));
+    if (near.length) before.near = Math.min(...near);
+    const remarks = [...new Set(stays.flatMap(x => (x.remark ? x.remark.split('; ') : [])))];
+    if (remarks.length) before.remark = remarks.join('; ');
+    log.splice(at + 1, between.length);
+    saveLog();
+  }
 }
 
 // A visit that left the zone (or whose station is no longer followed): a certain one is written, a wide one waits.
@@ -342,7 +375,25 @@ function showSpeed(p, prev) {
   $('speed').textContent = v != null && p.coords.accuracy <= ACCURACY_LIMIT ? String(Math.round(v * 3.6)) : '—';
 }
 
+// A rough fix (less accurate than ROUGH_ACCURACY: from mobile towers, when the GPS is weak, as in a closed metal van)
+// is hundreds of metres out and jumps about. Taken in, it carried a train standing 1.3 km before a station into the
+// station's zone and out again, three times in two minutes, and the station was written as passed each time. So it
+// is left out while finer fixes come: for ROUGH_AFTER after one, and while the train stands for ROUGH_STAND after
+// one. With none for longer (in a tunnel, or with the GPS gone) it is taken, as before: then it is all there is, and
+// with a stop it may end (a GPS fix that is rough can still have its speed). lastFineAt: when the last finer fix was
+// taken (its own time).
+let lastFineAt = -Infinity;
+function roughLeftOut(p) {
+  const accuracy = p.coords.accuracy;
+  if (!(accuracy > ROUGH_ACCURACY)) {
+    if (Number.isFinite(accuracy)) lastFineAt = Math.max(lastFineAt, p.timestamp);
+    return false;
+  }
+  return p.timestamp - lastFineAt <= (openStop ? ROUGH_STAND : ROUGH_AFTER);
+}
+
 function onPos(p) {
+  if (roughLeftOut(p)) return;
   showSpeed(p, latestPosition);
   latestPosition = p;
   const {latitude: lat, longitude: lon, accuracy} = p.coords;

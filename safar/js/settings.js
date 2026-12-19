@@ -19,6 +19,12 @@ const ACCURACY_LIMIT = 500; // m; a fix less accurate than this is not used
 // m; a speed is worked out from the distance between two fixes only when both are this accurate (see fixSpeed)
 const SPEED_ACCURACY = 50;
 const sharp = accuracy => Number.isFinite(accuracy) && accuracy <= SPEED_ACCURACY;
+// m: a fix less accurate than this is rough (mobile towers, when the GPS is weak); left out for ROUGH_AFTER (ms)
+// after a finer one, and while the train stands for ROUGH_STAND after it (see roughLeftOut)
+const ROUGH_ACCURACY = 100, ROUGH_AFTER = 30000, ROUGH_STAND = 2 * 60000;
+// The same station written again within this long of its last entry, with no other station between, joins that
+// entry (see addStation)
+const REPEAT_GAP = 30 * 60000;
 const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
 const MOVE_SPEED = 0.75;    // m/s (2.7 km/h): khadi gaadi (2.7 se neeche aa chuki) itne par chal padi maani jaati hai
