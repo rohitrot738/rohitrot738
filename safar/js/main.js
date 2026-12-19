@@ -110,13 +110,14 @@ function csvTime(t) {
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
 // The journey log's rows, a value for each of CSV_LOG_HEAD, its times as time writes them (by default as they are, in
-// ms). Passing speed: the speed a station was passed at; top speed: the highest speed on the way to the entry from the
-// one before; remark: why the train stopped there.
+// ms). A station passed has its time under Departure, as a guard's journal has it, with no Arrival. Passing speed: the
+// speed a station was passed at; top speed: the highest speed on the way to the entry from the one before; remark: why
+// the train stopped there.
 function logRows(time = t => t) {
   const before = entriesBefore();
   return log.map(e => [englishName(e.name), stationCode(e), ...(e.type === 'halt'
     ? ['halt', time(e.arr), time(e.dep), '']
-    : ['pass', time(e.t), '', Number.isFinite(e.kmh) ? e.kmh : '']),
+    : ['pass', '', time(e.t), Number.isFinite(e.kmh) ? e.kmh : '']),
     topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? e.remark : '']);
 }
 // A journey, as the CSV and the PDF are made of it: the train details kept (readTrainDetails) and the log's rows

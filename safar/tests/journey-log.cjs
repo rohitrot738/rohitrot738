@@ -134,7 +134,7 @@ module.exports = async () => {
     'Issue Date,,,GDR,,,',
     'Validity,,,Last Vehicle,',
     'Load,,,Sign ON,', '']);
-  assert.deepEqual(csvParts(savedFiles[0].text).rows, ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,',
+  assert.deepEqual(csvParts(savedFiles[0].text).rows, ['"Native Station","NAT",pass,,2026-11-13 10:30:00,,,',
     '"Halt ""Two""","HTW",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"Home Signal ON, ""red"""']);
   assert.equal(csvApp.elements['csv-status'].hidden, false);
   assert.equal(csvApp.elements['csv-status'].textContent, `Saved to Download: ${savedFiles[0].name}`);
@@ -186,7 +186,7 @@ module.exports = async () => {
   const speedyFiles = [];
   speedy.context.window.Capacitor = nativeFiles(options => { speedyFiles.push(options); return {saved: true, name: options.name}; });
   await speedy.elements.csv.onclick();
-  assert.equal(csvParts(speedyFiles[0].text).rows[0], '"Test Station","TST",pass,1970-01-01 05:31:58,,72,63,');
+  assert.equal(csvParts(speedyFiles[0].text).rows[0], '"Test Station","TST",pass,,1970-01-01 05:31:58,72,63,');
   // A record and a log kept from before: the top speed (as 10-second averages) and the average while running, in
   // one line; opened, a graph of the journey's speed with the stations on it, when and between which stations the
   // top speed was, and how long the train ran and stood. Here: 5 min standing, 30 min at 100 km/h, 1 min at 120,

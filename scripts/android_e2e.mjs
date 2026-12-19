@@ -946,6 +946,11 @@ async function main() {
   check(JSON.stringify(csvTop) === JSON.stringify(emptyDetails) && csvRows.length > 0,
     'the saved CSV has the train details at its top (three tables side by side), then the journey log',
     csvRows[0] || csvLines.slice(0, 12).join(' / '));
+  // A station passed: its time under Departure, and no Arrival.
+  const passRows = csvRows.filter(row => /,pass,/.test(row));
+  if (passRows.length) check(passRows.every(row => /,pass,,\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},/.test(row)),
+    'a station passed has its time under Departure in the CSV', passRows.join(' | '));
+  else log('no station was passed on the way, so no pass row to check in the CSV');
   if (remarkChosen) check(csvRows.some(row => /,halt,/.test(row) && row.endsWith(',"Home Signal ON"')), 'the remark chosen is in the CSV, with its halt',
     csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);

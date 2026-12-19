@@ -81,6 +81,10 @@ module.exports = async function pdfChecks() {
     'speed (km/h)', 'Top speed on', 'the way (km/h)', 'Remark', 'Native Station', 'NAT']);
   assert.deepEqual(text.slice(logAt + 14), ['pass', '13/11/2026 10:30:00', '52',
     'Halt', 'HLT', 'halt', '13/11/2026 10:40:00', '13/11/2026 10:42:00', 'Home Signal ON — (red)', 'Page 1 of 1']);
+  // The station passed has its time under Departure, where the halt's departure is, and no Arrival.
+  const xOf = written => Number(new RegExp(`([\\d.]+) [\\d.]+ Td \\(${written}\\) Tj`).exec(first.contents)[1]);
+  assert.equal(xOf('13/11/2026 10:30:00'), xOf('13/11/2026 10:42:00'));
+  assert.ok(xOf('13/11/2026 10:40:00') < xOf('13/11/2026 10:42:00'));
   // A dash beyond ASCII written with its code in the PDF's encoding (WinAnsi).
   assert.ok(first.contents.includes('(Home Signal ON \\227 \\(red\\)) Tj'));
   assert.deepEqual(first.pictures, []);

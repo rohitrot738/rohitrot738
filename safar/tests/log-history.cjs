@@ -19,7 +19,7 @@ module.exports = async function logHistoryChecks() {
     ['safar-speed', JSON.stringify(speed)]], nativeFiles);
   const made = new Date(Date.UTC(2026, 10, 13, 9, 15));
   const csvBefore = app.context.logCsv(), pdfBefore = app.context.logPdf(made);
-  assert.ok(csvBefore.includes('"Native Station","NAT",pass,2026-11-13 10:30:00,,52,61,'));
+  assert.ok(csvBefore.includes('"Native Station","NAT",pass,,2026-11-13 10:30:00,52,61,'));
   assert.ok(csvBefore.includes('"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,64,"Home Signal ON"'));
 
   // ---- "Clear log": the journey goes to Log history whole, its log and its train details; the log, the speed record
@@ -34,7 +34,7 @@ module.exports = async function logHistoryChecks() {
   const kept = JSON.parse(app.store.get('safar-log-history'));
   assert.equal(kept.length, 1);
   assert.deepEqual(kept[0].details, details);
-  assert.deepEqual(kept[0].rows, [['Native Station', 'NAT', 'pass', T, '', 52, 61, ''],
+  assert.deepEqual(kept[0].rows, [['Native Station', 'NAT', 'pass', '', T, 52, 61, ''],
     ['Halt', 'HLT', 'halt', T + 600000, T + 720000, '', 64, 'Home Signal ON']]);
   assert.ok(Number.isFinite(kept[0].saved));
   const [journey] = app.context.readLogHistory();
@@ -54,6 +54,13 @@ module.exports = async function logHistoryChecks() {
   assert.deepEqual([title.textContent, line.textContent], ['13/11/2026 10:30 · Train No GPTH', 'Native Station to Halt · 2 entries']);
   assert.deepEqual([more.children[0].textContent, more.children[1].children.map(li => li.textContent)], ['Show the log',
     ['Native Station (NAT): passed 10:30 at 52 km/h', 'Halt (HLT): halt 10:40 to 10:42, Home Signal ON']]);
+  // A journey kept by version 100201 had a station passed with its time under Arrival: it reads with it under
+  // Departure, as a journey kept now has it, and begins then.
+  const oldRows = [['Native Station', 'NAT', 'pass', T, '', 52, '', ''], ['Halt', 'HLT', 'halt', T + 600000, T + 720000, '', '', '']];
+  const older = setup(fetcher(), [['safar-log-history', JSON.stringify([{saved: T + 900000, details: {}, rows: oldRows}])]]);
+  const olderKept = older.context.readLogHistory();
+  assert.deepEqual(olderKept[0].rows, [['Native Station', 'NAT', 'pass', '', T, 52, '', ''], oldRows[1]]);
+  assert.equal(older.context.journeyStart(olderKept[0]), T);
   // A stop on the way (no code) where the train still stood as the log was cleared: no departure yet.
   assert.equal(app.context.historyLine(['On the way', '', 'halt', T, null, '', '', '']), 'On the way: halt from 10:30');
   // From where to where: the first station and the last, not a stop on the way.

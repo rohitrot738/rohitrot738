@@ -160,7 +160,7 @@ module.exports = async () => {
     'Issue Date,,,GDR,,,',
     'Validity,,,Last Vehicle,',
     'Load,,,Sign ON,']);
-  const entries = ['"Native Station","NAT",pass,2026-11-13 10:30:00,,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
+  const entries = ['"Native Station","NAT",pass,,2026-11-13 10:30:00,,,', '"Halt","HLT",halt,2026-11-13 10:40:00,2026-11-13 10:42:00,,,"ACP"'];
   assert.deepEqual(withDetails.context.logCsv().split('\n'), [...details, '', LOG_HEAD, ...entries]);
   // Every field of the form is in it, once (the GDR's date in the GDR's row).
   const named = [...noDetails.slice(0, tables.length).flatMap(row => row.split(',').filter((cell, i) => i % 3 === 0 && i < 6)),
