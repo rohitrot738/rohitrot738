@@ -48,6 +48,7 @@ $('mine-open').onclick = () => openPage('mine');
 $('hand-open').onclick = () => { $('hand-card').open = true; openPage('mine'); };
 $('set-mail').onchange = () => setTrainType('mail');
 $('set-goods').onchange = () => setTrainType('goods');
+$('stop-at-end').onchange = () => setStopAtEnd($('stop-at-end').checked);
 $('profile-save').onclick = saveProfile;
 $('update-check').onclick = checkUpdate;
 $('account-signin').onclick = signInAccount;
@@ -59,6 +60,7 @@ showProfile();
 $('train-mail').onclick = () => setTrainType('mail');
 $('train-goods').onclick = () => setTrainType('goods');
 renderTrainType();
+$('stop-at-end').checked = stopAtEnd;
 stationSuggestions('hand-station', 'hand-station-options');
 $('hand-add').onclick = addHandStop;
 $('hand-use').onclick = useHandRoute;
@@ -110,13 +112,13 @@ function csvTime(t) {
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
 // The journey log's rows, a value for each of CSV_LOG_HEAD, its times as time writes them (by default as they are, in
-// ms). A station passed has its time under Departure, as a guard's journal has it, with no Arrival. Passing speed: the
-// speed a station was passed at; top speed: the highest speed on the way to the entry from the one before; remark: why
-// the train stopped there.
+// ms). A station passed has its time under Departure, as a guard's journal has it, with no Arrival; the station the
+// journey ended at (end, see arriveAtEnd) has its Arrival only. Passing speed: the speed a station was passed at; top
+// speed: the highest speed on the way to the entry from the one before; remark: why the train stopped there.
 function logRows(time = t => t) {
   const before = entriesBefore();
   return log.map(e => [englishName(e.name), stationCode(e), ...(e.type === 'halt'
-    ? ['halt', time(e.arr), time(e.dep), '']
+    ? ['halt', time(e.arr), e.end ? '' : time(e.dep), '']
     : ['pass', '', time(e.t), Number.isFinite(e.kmh) ? e.kmh : '']),
     topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? e.remark : '']);
 }

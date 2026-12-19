@@ -1126,6 +1126,20 @@ async function main() {
     page: !document.getElementById('page-settings').hidden, menu: document.getElementById('menu').hidden};`);
   check(goodsChosen.kept === 'goods' && goodsChosen.byStart === 'on' && goodsChosen.page && goodsChosen.menu, 'Settings: a goods train, shown by Start too',
     JSON.stringify(goodsChosen));
+  // The journey stops by itself at the destination, as it comes; a finger turns that off, and on again.
+  const endSwitch = async () => page.run(`return {on: document.getElementById('stop-at-end').checked, kept: localStorage.getItem('safar-stop-at-end')};`);
+  const endFirst = await endSwitch();
+  await page.run(`document.getElementById('stop-at-end').scrollIntoView({block: 'center'});`);
+  await sleep(300);
+  await tap(page, '#stop-at-end');
+  await sleep(300);
+  const endOff = await endSwitch();
+  await tap(page, '#stop-at-end');
+  await sleep(300);
+  const endOn = await endSwitch();
+  check(endFirst.on && !endOff.on && endOff.kept === 'off' && endOn.on && endOn.kept === 'on',
+    'Settings: "Stop by itself at the destination" is on, and a finger turns it off and on', JSON.stringify([endFirst, endOff, endOn]));
+  await page.run(`window.scrollTo(0, 0);`);
   shot('settings');
   await tap(page, '#back-settings');
   await sleep(500);

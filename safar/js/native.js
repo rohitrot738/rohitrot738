@@ -251,6 +251,7 @@ function start({resumeFrom = 0, previousWatcher = null} = {}) {
 }
 function stop() {
   tracking = false;
+  replaying = false; // a replay of the native fixes ends with it (the journey may stop by itself during one)
   saveActive();
   if (speedLog.length) speedDirty = true;   // the last window as it ended
   speedTick();

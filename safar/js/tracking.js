@@ -296,6 +296,7 @@ function addStation(e, s) {
     if (near.length) before.near = Math.min(...near);
     const remarks = [...new Set(stays.flatMap(x => (x.remark ? x.remark.split('; ') : [])))];
     if (remarks.length) before.remark = remarks.join('; ');
+    delete before.end; // the journey went on from there (Start again)
     log.splice(at + 1, between.length);
     saveLog();
   }
@@ -393,7 +394,7 @@ function roughLeftOut(p) {
 }
 
 function onPos(p) {
-  if (roughLeftOut(p)) return;
+  if (!tracking || roughLeftOut(p)) return;
   showSpeed(p, latestPosition);
   latestPosition = p;
   const {latitude: lat, longitude: lon, accuracy} = p.coords;
@@ -566,9 +567,11 @@ function processPosition(p) {
   if (nearest) $('now').textContent = `Nearest station: ${nearest.s.name} (${(nearest.d/1000).toFixed(2)} km, estimated)`;
   else $('now').textContent = 'Nearest station: no data';
   liveStop = null;
+  let atStation = false;
   if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
     const near = state[stationKey(nearest.s)];
-    if (nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)))) liveStop = {where: stationLabel(nearest.s), start: openStop.start, station: nearest.s};
+    atStation = nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)));
+    if (atStation) liveStop = {where: stationLabel(nearest.s), start: openStop.start, station: nearest.s};
     else if (openStop.moved) {
       // A stop that will join the stop on the way before it shows as that one: its place, and since its first stop.
       const joins = wayEntryFor(openStop);
@@ -576,10 +579,52 @@ function processPosition(p) {
         : {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start, station: nearest.s};
     }
   }
+  // Halted where the route ends, after moving: at its last station, or in that station's zone after coming within
+  // NEAR of it (a goods train runs past the station into its yard).
+  if (liveStop && openStop.moved && stopAtEnd) {
+    const end = routeEnd(), v = end && state[stationKey(end)];
+    if (end && ((atStation && nearest.s === end) || (v && v.bestD <= NEAR))) arrival = {end, from: openStop.start};
+  }
   showLiveStop(t);
   if (index != null) showRoutePosition(p, index);
   else showAheadStation(lat, lon);
   saveActive();
   speedTick();
+  // The journey ends once this fix is taken in (and the silence before it, see fillGap).
+  if (arrival && !fillingGap) {
+    const reached = arrival;
+    arrival = null;
+    arriveAtEnd(reached);
+  }
+}
+
+// The station a route ends at: its last station that is logged (ticked).
+function routeEnd() {
+  if (!route) return null;
+  for (let i = route.length - 1; i >= 0; i--) if (!skipIds.has(route[i].id)) return route[i];
+  return null;
+}
+// The journey ends by itself where the route does (unless Settings turns that off, stopAtEnd): tracking stops as Stop
+// does, so what follows (the guard getting off and walking away, or going home) is not logged, and the station is
+// written with its arrival only (end). A stop in its zone that was written as one on the way (past the station, in
+// its yard) becomes the station's halt, in place of its pass. Start goes on with the journey: the station's entry is
+// then joined by its next (addStation), and is no longer the end.
+let arrival = null; // {end, from}: the route's end station, and when the stop there began
+function arriveAtEnd({end, from}) {
+  stop();
+  const final = haltAt(from);
+  if (final?.way) {
+    log.splice(log.indexOf(final), 1);
+    const passed = [...log].reverse().find(e => e.id === end.id);
+    addStation({name: end.name, id: end.id, source: end.source, ...(end.code ? {code: end.code} : {}), type: 'halt',
+      arr: final.arr, dep: final.dep, near: passed?.near ?? Math.round(dist(final.lat, final.lon, end.lat, end.lon)),
+      ...(final.remark ? {remark: final.remark} : {})}, end);
+  }
+  const ended = haltAt(from);
+  if (ended && ended.id === end.id) {
+    ended.end = true;
+    saveLog();
+  }
+  $('status').textContent = `Arrived at ${stationLabel(end)}: the journey stopped by itself. Press Start to go on.`;
 }
 

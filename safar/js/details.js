@@ -322,7 +322,7 @@ function openRemarkSheet(target) {
   if (!e && target.at == null) return;
   if (clockEditing) { clockEditing = false; fitClock(); }
   remarkTarget = target;
-  $('remark-for').textContent = e ? `${entryText(e).title} · ${fmt(e.arr)}–${fmt(e.dep)}`
+  $('remark-for').textContent = e ? `${entryText(e).title} · ${haltTimes(e)}`
     : `Stopped now: ${liveStop?.where || ''}`;
   fillRemark('remark', e ? e.remark || '' : remarkAt(target.at));
   $('remark-sheet').hidden = false;

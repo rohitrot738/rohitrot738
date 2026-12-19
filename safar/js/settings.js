@@ -39,6 +39,18 @@ function readTrainType() {
   try { return localStorage.getItem(TRAIN_KEY) === 'goods' ? 'goods' : 'mail'; } catch (e) { return 'mail'; }
 }
 const stopSpeed = () => (trainType === 'goods' ? GOODS_STOP_SPEED : STOP_SPEED);
+// With a route the journey stops by itself once the train has halted where the route ends (see arriveAtEnd), unless
+// that is turned off in Settings; kept on the phone.
+const STOP_AT_END_KEY = 'safar-stop-at-end';
+let stopAtEnd = readStopAtEnd();
+function readStopAtEnd() {
+  try { return localStorage.getItem(STOP_AT_END_KEY) !== 'off'; } catch (e) { return true; }
+}
+function setStopAtEnd(on) {
+  stopAtEnd = Boolean(on);
+  try { localStorage.setItem(STOP_AT_END_KEY, stopAtEnd ? 'on' : 'off'); } catch (e) { console.warn('Setting not saved', e); }
+  $('stop-at-end').checked = stopAtEnd;
+}
 function setTrainType(type) {
   trainType = type === 'goods' ? 'goods' : 'mail';
   try { localStorage.setItem(TRAIN_KEY, trainType); } catch (e) { console.warn('Train type not saved', e); }
