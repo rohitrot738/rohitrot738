@@ -9,12 +9,16 @@ function readLogHistory() {
   try {
     const kept = JSON.parse(localStorage.getItem(LOG_HISTORY_KEY) || '[]');
     return Array.isArray(kept) ? kept.filter(j => j && Number.isFinite(j.saved) && Array.isArray(j.rows) && j.rows.every(Array.isArray) &&
-      j.details && typeof j.details === 'object' && !Array.isArray(j.details)) : [];
+      j.details && typeof j.details === 'object' && !Array.isArray(j.details)).map(j => ({...j, rows: j.rows.map(passUnderDeparture)})) : [];
   } catch (e) { return []; }
 }
+// A station passed has its time under Departure (logRows); a journey kept before that (version 100201) had it under
+// Arrival, and reads the same way.
+const passUnderDeparture = row => row[2] === 'pass' && Number.isFinite(row[3]) && !Number.isFinite(row[4])
+  ? [...row.slice(0, 3), '', row[3], ...row.slice(5)] : row;
 // When a journey began: its earliest entry, or when it was kept if it has no time.
 function journeyStart(journey) {
-  const times = journey.rows.map(row => row[3]).filter(Number.isFinite);
+  const times = journey.rows.flatMap(row => [row[3], row[4]]).filter(Number.isFinite);
   return times.length ? Math.min(...times) : journey.saved;
 }
 // The journey now (journeyNow), kept at the head of Log history: true. The oldest go when there are more than
@@ -79,7 +83,7 @@ function historyCard(journey) {
 // 10:40" when the train still stood there as the log was cleared) or "Native Station (NAT): passed 10:30 at 52 km/h".
 function historyLine([station, code, kind, arrival, departure, passing, , remark]) {
   const hm = t => (Number.isFinite(t) ? dayFirst(t).slice(11, 16) : '?');
-  const what = kind !== 'halt' ? `passed ${hm(arrival)}${passing !== '' && passing != null ? ` at ${passing} km/h` : ''}`
+  const what = kind !== 'halt' ? `passed ${hm(departure)}${passing !== '' && passing != null ? ` at ${passing} km/h` : ''}`
     : Number.isFinite(departure) ? `halt ${hm(arrival)} to ${hm(departure)}` : `halt from ${hm(arrival)}`;
   return `${code ? `${station} (${code})` : station}: ${what}${remark ? `, ${remark}` : ''}`;
 }

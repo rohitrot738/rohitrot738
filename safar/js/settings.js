@@ -19,6 +19,12 @@ const ACCURACY_LIMIT = 500; // m; a fix less accurate than this is not used
 // m; a speed is worked out from the distance between two fixes only when both are this accurate (see fixSpeed)
 const SPEED_ACCURACY = 50;
 const sharp = accuracy => Number.isFinite(accuracy) && accuracy <= SPEED_ACCURACY;
+// m: a fix less accurate than this is rough (mobile towers, when the GPS is weak); left out for ROUGH_AFTER (ms)
+// after a finer one, and while the train stands for ROUGH_STAND after it (see roughLeftOut)
+const ROUGH_ACCURACY = 100, ROUGH_AFTER = 30000, ROUGH_STAND = 2 * 60000;
+// The same station written again within this long of its last entry, with no other station between, joins that
+// entry (see addStation)
+const REPEAT_GAP = 30 * 60000;
 const ring = d => RINGS.find(r => d <= r) ?? ZONE;
 const STOP_SPEED = 5 / 3.6; // m/s: 5 km/h se kam = rukna shuru (15 sec tak rahe to halt)
 const MOVE_SPEED = 0.75;    // m/s (2.7 km/h): khadi gaadi (2.7 se neeche aa chuki) itne par chal padi maani jaati hai
@@ -33,6 +39,18 @@ function readTrainType() {
   try { return localStorage.getItem(TRAIN_KEY) === 'goods' ? 'goods' : 'mail'; } catch (e) { return 'mail'; }
 }
 const stopSpeed = () => (trainType === 'goods' ? GOODS_STOP_SPEED : STOP_SPEED);
+// With a route the journey stops by itself once the train has halted where the route ends (see arriveAtEnd), unless
+// that is turned off in Settings; kept on the phone.
+const STOP_AT_END_KEY = 'safar-stop-at-end';
+let stopAtEnd = readStopAtEnd();
+function readStopAtEnd() {
+  try { return localStorage.getItem(STOP_AT_END_KEY) !== 'off'; } catch (e) { return true; }
+}
+function setStopAtEnd(on) {
+  stopAtEnd = Boolean(on);
+  try { localStorage.setItem(STOP_AT_END_KEY, stopAtEnd ? 'on' : 'off'); } catch (e) { console.warn('Setting not saved', e); }
+  $('stop-at-end').checked = stopAtEnd;
+}
 function setTrainType(type) {
   trainType = type === 'goods' ? 'goods' : 'mail';
   try { localStorage.setItem(TRAIN_KEY, trainType); } catch (e) { console.warn('Train type not saved', e); }

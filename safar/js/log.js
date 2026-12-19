@@ -5,11 +5,11 @@ function englishName(name) {
   return !old ? name : old[1] ? `On the way (${old[2]} km from ${old[1]})` : 'On the way';
 }
 
-// A log entry as the log shows it: the station, when the train passed it (and how fast) or stood there, how close
-// it came, and the highest speed on the way to it from the entry before (prev).
+// A log entry as the log shows it: the station, when the train passed it (and how fast) or stood there (or arrived,
+// where the journey ended), how close it came, and the highest speed on the way to it from the entry before (prev).
 function entryText(e, prev) {
-  let details = e.type === 'halt'
-    ? `Stopped: ${fmt(e.arr)} to ${fmt(e.dep)} (${Math.round((e.dep - e.arr)/60000*10)/10} min)`
+  let details = e.end ? `Arrived: ${fmt(e.arr)} · the journey ended here`
+    : e.type === 'halt' ? `Stopped: ${fmt(e.arr)} to ${fmt(e.dep)} (${Math.round((e.dep - e.arr)/60000*10)/10} min)`
     : `Passed: ${fmt(e.t)}${Number.isFinite(e.kmh) ? ` at ${e.kmh} km/h` : ''}`;
   // How close the train came to the station's listed position.
   if (Number.isFinite(e.near)) details += ` · within ${e.near} m`;
@@ -17,6 +17,9 @@ function entryText(e, prev) {
   if (top != null) details += ` · up to ${top} km/h on the way`;
   return {title: stationLabel({...e, name: englishName(e.name)}), details};
 }
+
+// A halt's times, in short: 10:40:00–10:42:00, or "arrived 10:40:00" where the journey ended.
+const haltTimes = e => (e.end ? `arrived ${fmt(e.arr)}` : `${fmt(e.arr)}–${fmt(e.dep)}`);
 
 function render() {
   $('log').replaceChildren();
@@ -164,7 +167,7 @@ function showClockLog() {
   } else if (newest) {
     const halt = newest.type === 'halt';
     head.className = 'head ' + (halt ? 'stop' : 'pass');
-    setLine(head, `▸ Last: ${entryText(newest).title}`, ` · ${halt ? `${fmt(newest.arr)}–${fmt(newest.dep)}` : fmt(newest.t)}`);
+    setLine(head, `▸ Last: ${entryText(newest).title}`, ` · ${halt ? haltTimes(newest) : fmt(newest.t)}`);
   } else {
     head.className = 'head';
     setLine(head, '▸ No station logged yet.');

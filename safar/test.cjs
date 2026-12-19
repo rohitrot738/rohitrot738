@@ -2,7 +2,7 @@
 // safar/index.html; SAFAR_LOG=all: the page's console as it comes). Each file of tests/ checks one part of the app.
 const {pageMessages} = require('./tests/helpers.cjs');
 
-const PARTS = ['journey-log', 'stations-and-routes', 'detection', 'clock', 'my-stations', 'menu-pages', 'train-details', 'bpc', 'crew', 'pdf', 'log-history', 'account', 'english'];
+const PARTS = ['journey-log', 'stations-and-routes', 'detection', 'clock', 'my-stations', 'menu-pages', 'train-details', 'bpc', 'crew', 'pdf', 'log-history', 'weak-gps', 'destination', 'account', 'english'];
 
 (async () => {
   for (const part of PARTS) await require(`./tests/${part}.cjs`)();

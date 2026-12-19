@@ -251,6 +251,7 @@ function start({resumeFrom = 0, previousWatcher = null} = {}) {
 }
 function stop() {
   tracking = false;
+  replaying = false; // a replay of the native fixes ends with it (the journey may stop by itself during one)
   saveActive();
   if (speedLog.length) speedDirty = true;   // the last window as it ended
   speedTick();
@@ -280,7 +281,7 @@ function stop() {
     decideClosed(true);
   }
   watchId = null; last = null; state = {}; pending = []; latestPosition = null; routeIndex = null;
-  heading = null; headingFrom = null; lastActive = null; openStop = null; leaving = false;
+  heading = null; headingFrom = null; lastActive = null; openStop = null; leaving = false; lastFineAt = -Infinity;
   closed = []; recent = []; loggedStops = [];
   liveStop = null; showLiveStop(0);
   forgetPendingRemarks();

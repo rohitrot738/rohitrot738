@@ -946,6 +946,11 @@ async function main() {
   check(JSON.stringify(csvTop) === JSON.stringify(emptyDetails) && csvRows.length > 0,
     'the saved CSV has the train details at its top (three tables side by side), then the journey log',
     csvRows[0] || csvLines.slice(0, 12).join(' / '));
+  // A station passed: its time under Departure, and no Arrival.
+  const passRows = csvRows.filter(row => /,pass,/.test(row));
+  if (passRows.length) check(passRows.every(row => /,pass,,\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},/.test(row)),
+    'a station passed has its time under Departure in the CSV', passRows.join(' | '));
+  else log('no station was passed on the way, so no pass row to check in the CSV');
   if (remarkChosen) check(csvRows.some(row => /,halt,/.test(row) && row.endsWith(',"Home Signal ON"')), 'the remark chosen is in the CSV, with its halt',
     csvRows.filter(row => /,halt,/.test(row)).join(' | ') || 'no halt');
   check(csvFiles.length === 1 && csvNote === `Saved to Download: ${csvFiles[0]}`, 'the app says where the CSV went', csvNote);
@@ -1121,6 +1126,20 @@ async function main() {
     page: !document.getElementById('page-settings').hidden, menu: document.getElementById('menu').hidden};`);
   check(goodsChosen.kept === 'goods' && goodsChosen.byStart === 'on' && goodsChosen.page && goodsChosen.menu, 'Settings: a goods train, shown by Start too',
     JSON.stringify(goodsChosen));
+  // The journey stops by itself at the destination, as it comes; a finger turns that off, and on again.
+  const endSwitch = async () => page.run(`return {on: document.getElementById('stop-at-end').checked, kept: localStorage.getItem('safar-stop-at-end')};`);
+  const endFirst = await endSwitch();
+  await page.run(`document.getElementById('stop-at-end').scrollIntoView({block: 'center'});`);
+  await sleep(300);
+  await tap(page, '#stop-at-end');
+  await sleep(300);
+  const endOff = await endSwitch();
+  await tap(page, '#stop-at-end');
+  await sleep(300);
+  const endOn = await endSwitch();
+  check(endFirst.on && !endOff.on && endOff.kept === 'off' && endOn.on && endOn.kept === 'on',
+    'Settings: "Stop by itself at the destination" is on, and a finger turns it off and on', JSON.stringify([endFirst, endOff, endOn]));
+  await page.run(`window.scrollTo(0, 0);`);
   shot('settings');
   await tap(page, '#back-settings');
   await sleep(500);
@@ -1342,6 +1361,21 @@ async function main() {
   const aboutSeen = await page.run(`return document.getElementById('about-version').textContent;`);
   check(/^Version \d+$/.test(aboutSeen), 'About shows the version', aboutSeen);
   shot('about');
+  // About opens the Licenses (the software and the data the app is made with); Back returns to About.
+  await page.run(`document.getElementById('about-licenses').scrollIntoView({block: 'center'});`);
+  await sleep(300);
+  await tap(page, '#about-licenses');
+  await sleep(700);
+  const licenses = await page.run(`const shown = !document.getElementById('page-licenses').hidden, text = document.getElementById('page-licenses').innerText;
+    return {shown, about: document.getElementById('page-about').hidden, mit: text.includes('MIT License, Copyright (c) 2017-present Drifty Co.'),
+      osm: text.includes('© OpenStreetMap contributors')};`);
+  check(licenses.shown && licenses.about && licenses.mit && licenses.osm, 'About opens the Licenses, with the software and the data and their licences',
+    JSON.stringify(licenses));
+  shot('licenses');
+  await tap(page, '#back-licenses');
+  await sleep(500);
+  check(await page.run(`return !document.getElementById('page-about').hidden && document.getElementById('page-licenses').hidden;`),
+    'Back from the Licenses returns to About');
   await tap(page, '#back-about');
   await sleep(500);
   // The phone's Back closes the menu, then a page, and the app stays open.

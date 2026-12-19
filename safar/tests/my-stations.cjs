@@ -640,12 +640,13 @@ module.exports = async () => {
     assert.equal(u('here-undo').hidden, true);
     assert.deepEqual(undoneKept(), {});
     assert.equal(undone.context.searchStations('TST')[0].lat, 28);
-    // A fix of ±150 m moves nothing.
+    // A fix of ±150 m while the train stands is left out (weak-gps.cjs): the station goes where the last fine fix put
+    // the phone, a second before it, not where the rough one says.
     const {app: poor, el: p, kept: poorKept} = await standing();
-    poor.watches[0].success(fix(28.0032, at(161000), 0, 150));
+    poor.watches[0].success(fix(28.0042, at(161000), 0, 150));
     p('here-button').onclick();
-    assert.equal(p('here-status').textContent, 'Wait for a better GPS fix (±150 m) before setting the station here.');
-    assert.deepEqual(poorKept(), {});
+    assert.equal(p('here-status').textContent, 'Test Station (TST) is now here (±10 m).');
+    assert.deepEqual(poorKept(), {TST: {lat: 28.0032, lon: 77}});
     // Nor does the last fix when it is two minutes old (no fix since).
     const {el: o, kept: oldKept} = await standing([], Date.now() - 285000);
     o('here-button').onclick();
