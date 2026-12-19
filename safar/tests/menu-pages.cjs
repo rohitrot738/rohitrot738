@@ -1,4 +1,5 @@
-// The menu (☰) and its pages: train details, settings, profile, themes, update, about, the privacy policy and the terms.
+// The menu (☰) and its pages: train details, settings, profile, themes, update, about, the privacy policy, the terms
+// and the licenses.
 const {assert, html, setup, flush, stationFetcher} = require('./helpers.cjs');
 
 module.exports = async () => {
@@ -6,7 +7,7 @@ module.exports = async () => {
   // and a route put in use from a page opens the main screen.
   const withMenu = setup(stationFetcher([['TST', 'Test Station', 28, 77], ['NXT', 'Next Station', 28.1, 77]]));
   await flush();
-  const PAGES = ['train', 'history', 'settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms'];
+  const PAGES = ['train', 'history', 'settings', 'profile', 'mine', 'theme', 'update', 'about', 'privacy', 'terms', 'licenses'];
   const screensHidden = app => ['route-screen', 'main-screen'].map(id => app.elements[id].hidden);
   const pagesShown = app => [...PAGES, 'places', 'account'].filter(page => app.elements['page-' + page].hidden === false);
   assert.deepEqual(screensHidden(withMenu), [false, true]);
@@ -74,6 +75,21 @@ module.exports = async () => {
     /logged early, late, twice or not at all/, /"Scan BPC" can misread a BPC/, /free trial of 7 days/, /"as is"/, /laws of India/])
     assert.match(pageText('terms'), words);
   assert.match(pageText('account'), /Signing in means you agree to the Terms and conditions and the Privacy policy/);
+  // The Licenses, in the menu and from About (Back returns there): the software and the data the app is made with,
+  // each with its licence, and the MIT and Apache licences' texts.
+  withMenu.elements['menu-open'].onclick();
+  withMenu.elements['menu-about'].onclick();
+  withMenu.elements['about-licenses'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [['licenses'], [true, true]]);
+  withMenu.elements['back-licenses'].onclick();
+  assert.deepEqual(pagesShown(withMenu), ['about']);
+  withMenu.elements['back-about'].onclick();
+  assert.deepEqual([pagesShown(withMenu), screensHidden(withMenu)], [[], [true, false]]);
+  for (const words of [/Capacitor<\/b>[^<]*: MIT License, Copyright \(c\) 2017-present Drifty Co\./, /MIT License, Copyright 2021 James Diacono/,
+    /Apache License 2\.0, Copyright 2022 Robin Genz/, /The Android Open Source Project/, /ML Kit Terms/, /DataMeet's list of Indian railway stations, CC0 1\.0/,
+    /© OpenStreetMap contributors, under the Open Database License \(ODbL\) 1\.0/, /Wikidata, CC0 1\.0/, /no licence is stated with it/,
+    /The above copyright notice and this permission notice shall be included/, /TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION/,
+    /END OF TERMS AND CONDITIONS/]) assert.match(pageText('licenses'), words);
   // The full-screen clock has no menu button.
   assert.match(html, /body\.clockmode #menu-open\{display:none\}/);
 

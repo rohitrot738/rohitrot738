@@ -83,6 +83,8 @@ justify-content:center;background:rgba(0,0,0,.6);text-align:left;font-size:16px;
 background:var(--card);color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.6);touch-action:pan-y}
 /* The speed record: a graph of the journey's speed as wide as the card, and a few lines under it. */
 #speed-card summary,#mine-card summary,#hand-card summary{cursor:pointer}
+#page-licenses ul{margin:6px 0 0;padding-left:20px}#page-licenses li{margin:4px 0}#page-licenses summary{cursor:pointer}
+.licence-text{white-space:pre-line;overflow-wrap:anywhere;margin-top:8px}
 #train-type{display:inline-flex;margin:8px 8px 8px 0;border-radius:8px;overflow:hidden;vertical-align:middle}
 #train-type button{margin:0;border-radius:0;background:var(--raised);color:var(--on-alt)}
 #train-type button.on{background:var(--accent);color:var(--on-accent)}

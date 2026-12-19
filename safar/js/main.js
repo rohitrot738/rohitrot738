@@ -38,6 +38,7 @@ $('menu-train').onclick = $('details-open').onclick = () => {
 };
 for (const from of ['about', 'account']) for (const page of ['privacy', 'terms'])
   $(`${from}-${page}`).onclick = () => openPage(page, from);
+$('about-licenses').onclick = () => openPage('licenses', 'about');
 $('here-button').onclick = placeHere;
 $('here-undo').onclick = undoHere;
 stationSuggestions('places-station', 'places-station-options', () => { placeStation = null; renderPlaces(); }, choosePlace);

@@ -1361,6 +1361,21 @@ async function main() {
   const aboutSeen = await page.run(`return document.getElementById('about-version').textContent;`);
   check(/^Version \d+$/.test(aboutSeen), 'About shows the version', aboutSeen);
   shot('about');
+  // About opens the Licenses (the software and the data the app is made with); Back returns to About.
+  await page.run(`document.getElementById('about-licenses').scrollIntoView({block: 'center'});`);
+  await sleep(300);
+  await tap(page, '#about-licenses');
+  await sleep(700);
+  const licenses = await page.run(`const shown = !document.getElementById('page-licenses').hidden, text = document.getElementById('page-licenses').innerText;
+    return {shown, about: document.getElementById('page-about').hidden, mit: text.includes('MIT License, Copyright (c) 2017-present Drifty Co.'),
+      osm: text.includes('© OpenStreetMap contributors')};`);
+  check(licenses.shown && licenses.about && licenses.mit && licenses.osm, 'About opens the Licenses, with the software and the data and their licences',
+    JSON.stringify(licenses));
+  shot('licenses');
+  await tap(page, '#back-licenses');
+  await sleep(500);
+  check(await page.run(`return !document.getElementById('page-about').hidden && document.getElementById('page-licenses').hidden;`),
+    'Back from the Licenses returns to About');
   await tap(page, '#back-about');
   await sleep(500);
   // The phone's Back closes the menu, then a page, and the app stays open.
