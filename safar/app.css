@@ -120,6 +120,22 @@ box-shadow:0 4px 14px rgba(0,0,0,.5)}
 background:#334155;box-shadow:0 6px 16px rgba(0,0,0,.6);text-align:left}
 #clock-color-menu button{width:28px;height:28px;margin:4px;padding:0;border-radius:50%;border:2px solid #1e293b}
 #clock-color-menu button.on{border-color:#fff;box-shadow:0 0 0 2px #334155,0 0 0 4px #fff}
+/* The phone's battery (showBattery), on the date's line (on a narrow phone, under it if the two do not fit): a
+   battery drawn filled as far as it is charged, and its percentage. */
+#clock-date,#clock-buttons{display:inline-block}
+#clock-battery:not([hidden]){display:inline-flex;align-items:center;gap:.3em;margin-left:.7em;font-size:16px;font-weight:700;
+color:#cbd5e1;white-space:nowrap}
+#clock-battery .cell{position:relative;box-sizing:border-box;width:1.7em;height:.95em;margin-right:3px;padding:1.5px;
+border:2px solid currentColor;border-radius:3px}
+#clock-battery .cell::after{content:"";position:absolute;top:50%;right:-5px;width:3px;height:.38em;transform:translateY(-50%);
+border-radius:0 2px 2px 0;background:currentColor}
+#battery-fill{display:block;height:100%;border-radius:1px;background:#4ade80}
+#clock-battery.half #battery-fill{background:#fbbf24}
+#clock-battery.low #battery-fill{background:#f87171}
+#clock-battery.low #battery-level{color:#f87171}
+#clock-battery svg{display:none;position:absolute;top:50%;left:50%;width:.62em;height:.85em;transform:translate(-50%,-50%);
+fill:#fde047;stroke:#0f172a;stroke-width:1.2px;stroke-linejoin:round}
+#clock-battery.charging svg{display:block}
 /* Full-screen clock: the clock covers the screen, turned on its side like a video when the phone is held upright
    (body.turned). The speed dial (about 0.57 inch radius: 182 px at a phone's ~160 px per inch) sits in the top
    corner, EXIT and the small gear for sizes in the other top corner with the date under them, and the time fills
@@ -149,6 +165,8 @@ body.clockmode #clock-edit.on{background:#2563eb;color:#fff}
 /* While the train stands, a Remark button beside them, like EXIT. */
 body.clockmode #clock-remark:not([hidden]){display:block;margin:0;padding:8px 14px;line-height:1.2;background:#475569;color:#fff;font-size:16px}
 body.clockmode #clock-color-row{display:none}
+/* The battery beside EXIT and the gear (and Remark), no taller than they are, so the date keeps its place. */
+body.clockmode #clock-battery:not([hidden]){align-self:center;margin-left:4px;font-size:20px;color:#e2e8f0}
 body.clockmode .speedo{z-index:9;width:182px;height:182px;border-width:6px;right:14px;top:14px;bottom:auto}
 body.clockmode.turned .speedo{top:auto;bottom:14px;transform:rotate(90deg)}
 body.clockmode .speedo b{font-size:66px}body.clockmode .speedo span{font-size:18px;margin-top:4px}
