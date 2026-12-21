@@ -132,6 +132,9 @@ border-radius:0 2px 2px 0;background:currentColor}
 #battery-fill{display:block;height:100%;border-radius:1px;background:#4ade80}
 #clock-battery.half #battery-fill{background:#fbbf24}
 #clock-battery.low #battery-fill{background:#f87171}
+/* The number stands on the date's line, as the date does (the battery's baseline is the number's, not the drawn
+   battery's foot): smaller than the date, it then reaches no higher than the date does. */
+#battery-level{align-self:baseline}
 #clock-battery.low #battery-level{color:#f87171}
 #clock-battery svg{display:none;position:absolute;top:50%;left:50%;width:.62em;height:.85em;transform:translate(-50%,-50%);
 fill:#fde047;stroke:#0f172a;stroke-width:1.2px;stroke-linejoin:round}
