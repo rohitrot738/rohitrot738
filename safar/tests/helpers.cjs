@@ -37,7 +37,8 @@ const subtle = {
   }
 };
 
-function setup(fetch, saved, capacitor = null, screen = null) {
+// browser: more of navigator, as the battery (getBattery).
+function setup(fetch, saved, capacitor = null, screen = null, browser = null) {
   const elements = {};
   function element() {
     return {
@@ -57,7 +58,7 @@ function setup(fetch, saved, capacitor = null, screen = null) {
     clearWatch(id) { watches[id - 1].cleared = true; },
     getCurrentPosition(success, error, options) { currents.push({success, error, options}); }
   };
-  const context = {document, localStorage, navigator: {geolocation}, window: {Capacitor: capacitor, ...screen}, fetch, AbortController, setTimeout, clearTimeout, setInterval: (fn, ms) => { (elements.intervals ||= []).push({fn, ms}); elements.clockTick = fn; return 0; }, String,
+  const context = {document, localStorage, navigator: {geolocation, ...browser}, window: {Capacitor: capacitor, ...screen}, fetch, AbortController, setTimeout, clearTimeout, setInterval: (fn, ms) => { (elements.intervals ||= []).push({fn, ms}); elements.clockTick = fn; return 0; }, String,
     console: pageConsole, Date, Math, Number, JSON, Blob, URL, TextEncoder, crypto: {subtle}, confirm: () => true};
   if (separateFiles) {
     vm.createContext(context);

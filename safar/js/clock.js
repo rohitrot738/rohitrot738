@@ -1,4 +1,4 @@
-// Clock: date and time with seconds. clockMode: whether it is the full-screen clock (below).
+// Clock: date and time with seconds, and the phone's battery. clockMode: whether it is the full-screen clock (below).
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 let clockMode = false, clockLock = null;
@@ -14,7 +14,34 @@ function showClock() {
     // A new day may be longer to write ("Wednesday" after "Tuesday"): the full-screen clock is laid out again.
     if (clockMode) fitClock();
   }
+  showBattery();
 }
+// The phone's battery: beside the date in the clock, and beside EXIT in the full-screen clock, where the phone's own
+// top bar (which shows it) is hidden. The browser tells how full it is and whether it is charging
+// (navigator.getBattery). It is read again at every tick of the clock, so a change shows within a second even if
+// the browser's word of it was missed. The fill turns amber at 30 % and red at 15 % (the number red too), and a bolt
+// lies over it while it charges. Where the browser cannot tell, nothing is shown.
+const BATTERY_HALF = 30, BATTERY_LOW = 15;
+let battery = null;
+function showBattery() {
+  const shown = $('clock-battery'), level = Number(battery?.level);
+  if (!(level >= 0 && level <= 1)) { shown.hidden = true; return; }
+  const percent = Math.round(level * 100), charging = battery.charging === true;
+  const look = (percent <= BATTERY_LOW ? 'low' : percent <= BATTERY_HALF ? 'half' : 'full') + (charging ? ' charging' : '');
+  if (shown.hidden === false && shown.className === look && $('battery-level').textContent === percent + '%') return;
+  shown.hidden = false;
+  shown.className = look;
+  $('battery-fill').style.width = percent + '%';
+  $('battery-level').textContent = percent + '%';
+}
+try {
+  Promise.resolve(navigator.getBattery?.()).then(found => {
+    battery = found || null;
+    battery?.addEventListener?.('levelchange', showBattery);
+    battery?.addEventListener?.('chargingchange', showBattery);
+    showBattery();
+  }).catch(e => console.warn('The battery cannot be read', e));
+} catch (e) { console.warn('The battery cannot be read', e); }
 showClock();
 setInterval(showClock, 1000);
 

@@ -530,4 +530,56 @@ module.exports = async () => {
   empty.elements['clock-full'].onclick();
   empty.elements['clock-log'].onclick();
   assert.deepEqual(empty.elements['clock-log'].children.slice(1).map(item => [item.className, lineText(item)]), [['item', 'No station logged yet.']]);
+
+  // ---- The phone's battery, beside the date (and beside EXIT in the full-screen clock, where the phone's own top
+  // bar is hidden): filled as far as it is charged, amber at 30 % and red at 15 %, with a bolt while it charges. It is
+  // read again at every tick of the clock, and at once when the browser says it changed.
+  const batteryNow = app => {
+    const shown = app.elements['clock-battery'];
+    return [shown.hidden, shown.className, app.elements['battery-fill'].style.width, app.elements['battery-level'].textContent];
+  };
+  const heard = {}, cell = {level: 0.85, charging: false, addEventListener(name, fn) { heard[name] = fn; }};
+  const powered = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), null, null, null, {getBattery: async () => cell});
+  await flush();
+  assert.deepEqual(batteryNow(powered), [false, 'full', '85%', '85%']);
+  cell.level = 0.3;
+  powered.elements.clockTick();
+  assert.deepEqual(batteryNow(powered), [false, 'half', '30%', '30%']);
+  cell.level = 0.15;
+  cell.charging = true;
+  heard.chargingchange();
+  assert.deepEqual(batteryNow(powered), [false, 'low charging', '15%', '15%']);
+  cell.level = 0.159;                                              // shown as 16 %: amber
+  heard.levelchange();
+  assert.deepEqual(batteryNow(powered), [false, 'half charging', '16%', '16%']);
+  cell.level = 0.02;
+  cell.charging = false;
+  powered.elements.clockTick();
+  assert.deepEqual(batteryNow(powered), [false, 'low', '2%', '2%']);
+  cell.level = 1;
+  powered.elements.clockTick();
+  assert.deepEqual(batteryNow(powered), [false, 'full', '100%', '100%']);
+  // The full-screen clock shows the same battery.
+  powered.elements['clock-full'].onclick();
+  powered.elements.clockTick();
+  assert.deepEqual(batteryNow(powered), [false, 'full', '100%', '100%']);
+  // A level the browser cannot tell is not shown, until it can again.
+  for (const level of [NaN, undefined, -0.1, 1.2]) {
+    cell.level = level;
+    powered.elements.clockTick();
+    assert.equal(powered.elements['clock-battery'].hidden, true, String(level));
+  }
+  cell.level = 0.5;
+  powered.elements.clockTick();
+  assert.deepEqual(batteryNow(powered), [false, 'full', '50%', '50%']);
+  // Where the browser cannot tell at all (no getBattery, as in these checks until now), turns the question down, or
+  // fails at it, nothing is shown, and the clock goes on.
+  assert.equal(empty.elements['clock-battery'].hidden, true);
+  for (const getBattery of [() => Promise.reject(new Error('not allowed')), () => { throw new Error('no battery'); }, async () => null]) {
+    const none = setup(stationFetcher([['TST', 'Test Station', 28, 77]]), null, null, null, {getBattery});
+    await flush();
+    none.elements.clockTick();
+    assert.equal(none.elements['clock-battery'].hidden, true);
+    assert.match(none.elements['clock-hm'].textContent, /^\d\d:\d\d$/);
+  }
 };

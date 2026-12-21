@@ -280,12 +280,29 @@ const CLOCK = `
   return {inner: [innerWidth, innerHeight], body: document.body.className, time: box('clock-time'), hm: box('clock-hm'),
     sec: box('clock-sec'), date: box('clock-date'), exit: box('clock-full'), next: box('clock-next'), log: box('clock-log'),
     nextText: document.getElementById('clock-next').textContent, logText: document.getElementById('clock-log').textContent,
+    battery: box('clock-battery'), batteryShown: !document.getElementById('clock-battery').hidden,
+    batteryText: document.getElementById('battery-level').textContent,
     dial, font, scale, metrics, card: getComputedStyle(document.getElementById('clock-card')).backgroundColor,
     blank: (metrics.foot - metrics.digit) * parseFloat(font) / 100 * scale[1]};`;
 const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
+// The phone's battery on the clock card: beside the date, or under it on a narrow phone.
+const CARD = `
+  const box = id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+  return {shown: !document.getElementById('clock-battery').hidden, text: document.getElementById('battery-level').textContent,
+    look: document.getElementById('clock-battery').className, battery: box('clock-battery'), date: box('clock-date'),
+    time: box('clock-hm'), seconds: box('clock-sec'), full: box('clock-full'), colour: box('clock-color-row')};`;
+
 async function clockCheck(page, label) {
   const before = await page.run(`return [innerWidth, innerHeight];`);
+  // The browser tells the page the phone's battery (navigator.getBattery), and the clock shows it, clear of the time,
+  // the date and the buttons in its corners.
+  const card = await page.run(CARD);
+  log(label, 'battery on the clock:', JSON.stringify(card));
+  check(card.shown && /^\d{1,3}%$/.test(card.text), `${label}: the clock shows the phone's battery`, JSON.stringify(card));
+  const cardHits = [['date', card.date], ['time', card.time], ['seconds', card.seconds], ['full-screen button', card.full],
+    ['colour', card.colour]].filter(([, r]) => overlap(card.battery, r)).map(([name]) => name);
+  check(!cardHits.length, `${label}: the battery on the clock covers nothing`, cardHits.join(', '));
   await page.run(`document.getElementById('speed').textContent = '105'; document.getElementById('clock-full').click();`);
   await sleep(2500);
   const clock = await page.run(CLOCK);
@@ -317,6 +334,14 @@ async function clockCheck(page, label) {
       if (overlap(line, box)) lineHits.push(`${name} ${JSON.stringify(line)} / ${other} ${JSON.stringify(box.map(Math.round))}`);
   if (overlap(clock.next, clock.log)) lineHits.push(`next ${JSON.stringify(clock.next)} / log ${JSON.stringify(clock.log)}`);
   check(!lineHits.length, `${label}: the two lines cover nothing and nothing covers them`, lineHits.join('; '));
+  // The battery beside EXIT and the gear, since the phone's own top bar (which shows it) is hidden: on the screen,
+  // saying how full it is, and clear of the dial, the date, the digits and the two lines.
+  const onScreen = r => r[0] >= 0 && r[1] >= 0 && r[2] <= width && r[3] <= height && r[2] - r[0] > 10 && r[3] - r[1] > 10;
+  check(clock.batteryShown && /^\d{1,3}%$/.test(clock.batteryText) && onScreen(clock.battery),
+    `${label}: the full-screen clock shows the phone's battery`, `${clock.batteryText} ${JSON.stringify(clock.battery)}`);
+  const batteryHits = [['dial', clock.dial], ['date', clock.date], ['digits', ink], ['next', clock.next], ['log', clock.log]]
+    .filter(([, r]) => overlap(clock.battery, r)).map(([name, r]) => `${name} ${JSON.stringify(r.map(Math.round))}`);
+  check(!batteryHits.length, `${label}: the battery covers nothing in the full-screen clock`, `${JSON.stringify(clock.battery)} / ${batteryHits.join('; ')}`);
   // A tap opens the log over the clock to its last entries; a second tap closes it.
   const LOG = `const el = document.getElementById('clock-log'); return {open: el.className, rows: el.children.length, text: el.textContent};`;
   await tap(page, '#clock-log');
