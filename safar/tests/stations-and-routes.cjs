@@ -413,14 +413,15 @@ module.exports = async () => {
   assert.deepEqual(entriesOf(haltedFar).sort(), [['halt', 'On the way (0.80 km from Test Station)', 220000, 310000], ['halt', 'Test Station', 120000, 210000]]);
 
   // "Up to N km/h on the way" runs from the entry before in time, not the one written before it: the station passed
-  // at 60 km/h is written after the stop 355 m on, though the stop came later. The log, the clock's log and the CSV.
+  // at 60 km/h is written after the stop 355 m on, though the stop came later. The log and the clock's log, the latest
+  // on top, and the CSV, the earliest first (log-order.cjs).
   const upTo = text => (/up to (\d+) km\/h on the way/.exec(text) || [])[1] ?? null;
-  assert.deepEqual(fastPast.elements.log.children.map(card => upTo(card.children[1].textContent)), ['60', '29']);
+  assert.deepEqual(fastPast.elements.log.children.map(card => upTo(card.children[1].textContent)), ['29', '60']);
   fastPast.elements['clock-full'].onclick();
   fastPast.elements['clock-log'].onclick();
-  assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['60', '29']);
+  assert.deepEqual(fastPast.elements['clock-log'].children.slice(1).map(row => upTo(lineText(row))), ['29', '60']);
   const topColumn = LOG_HEAD.split(',').indexOf('Top speed on the way (km/h)');
-  assert.deepEqual(csvParts(fastPast.context.logCsv()).rows.map(row => row.split(',')[topColumn]), ['29', '60']);
+  assert.deepEqual(csvParts(fastPast.context.logCsv()).rows.map(row => row.split(',')[topColumn]), ['60', '29']);
 
   // ---- A fix without a speed of its own (from Wi-Fi or mobile towers, or a phone that gives none): its speed is worked
   // out from the distance from the fix before it when both are within 50 m, shown on the dial and recorded, as up to

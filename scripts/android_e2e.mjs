@@ -971,6 +971,9 @@ async function main() {
   check(JSON.stringify(csvTop) === JSON.stringify(emptyDetails) && csvRows.length > 0,
     'the saved CSV has the train details at its top (three tables side by side), then the journey log',
     csvRows[0] || csvLines.slice(0, 12).join(' / '));
+  // The log in order of time, by each row's Arrival (a station passed: its Departure).
+  const rowTimes = csvRows.map(row => /,(?:halt|pass),([^,]*),([^,]*),/.exec(row)).map(times => times && (times[1] || times[2]));
+  check(rowTimes.every(Boolean) && rowTimes.join() === rowTimes.slice().sort().join(), "the CSV's rows are in order of time", rowTimes.join(' | '));
   // A station passed: its time under Departure, and no Arrival.
   const passRows = csvRows.filter(row => /,pass,/.test(row));
   if (passRows.length) check(passRows.every(row => /,pass,,\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},/.test(row)),

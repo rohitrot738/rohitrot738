@@ -21,12 +21,13 @@ function entryText(e, prev) {
 // A halt's times, in short: 10:40:00–10:42:00, or "arrived 10:40:00" where the journey ended.
 const haltTimes = e => (e.end ? `arrived ${fmt(e.arr)}` : `${fmt(e.arr)}–${fmt(e.dep)}`);
 
+// The log on the main screen: a card for each entry, the latest on top.
 function render() {
   $('log').replaceChildren();
   if (!log.length) $('log').textContent = 'No station logged yet.';
   const before = entriesBefore();
-  for (let i = log.length - 1; i >= 0; i--) {
-    const e = log[i], card = document.createElement('div'), title = document.createElement('b'), details = document.createElement('div');
+  for (const e of logByTime().reverse()) {
+    const card = document.createElement('div'), title = document.createElement('b'), details = document.createElement('div');
     const text = entryText(e, before.get(e));
     card.className = 'card ' + (e.type === 'halt' ? 'stop' : 'pass');
     title.textContent = text.title;
@@ -55,7 +56,8 @@ function showSpeedRecord() {
   $('speed-summary').textContent = `Speed: top ${chart.top.kmh} km/h` + (average != null ? ` · average ${average} km/h` : '');
   $('speed-graph').innerHTML = speedSvg(chart);
   const label = e => stationLabel({...e, name: englishName(e.name)});
-  const before = log.filter(e => entryEnd(e) <= chart.top.t).at(-1), after = log.find(e => entryStart(e) > chart.top.t);
+  const entries = logByTime();
+  const before = entries.filter(e => entryEnd(e) <= chart.top.t).at(-1), after = entries.find(e => entryStart(e) > chart.top.t);
   const place = before && after ? `, between ${label(before)} and ${label(after)}` : before ? `, after ${label(before)}` : after ? `, before ${label(after)}` : '';
   const duration = seconds => {
     const minutes = Math.round(seconds / 60);
@@ -131,7 +133,7 @@ function speedSvg(c) {
 // a tap (clockLogOpen), it lists the stop in progress and the last five entries, newest first, as the log has them,
 // with their remarks.
 function showClockLog() {
-  const box = $('clock-log'), head = document.createElement('div');
+  const box = $('clock-log'), head = document.createElement('div'), entries = logByTime();
   box.className = clockLogOpen ? 'open' : '';
   box.replaceChildren(head);
   if (clockLogOpen) {
@@ -141,8 +143,8 @@ function showClockLog() {
     const withRemark = (text, remark) => remark ? `${text} · Remark: ${remark}` : text;
     if (liveStop) rows.push(['stop', `Stopped now: ${liveStop.where}`, withRemark(`since ${fmt(liveStop.start)} (${stoodFor()} min)`, remarkAt(liveStop.start))]);
     const before = entriesBefore();
-    for (let i = log.length - 1; i >= Math.max(0, log.length - 5); i--) {
-      const e = log[i], text = entryText(e, before.get(e));
+    for (const e of entries.slice(-5).reverse()) {
+      const text = entryText(e, before.get(e));
       rows.push([e.type === 'halt' ? 'stop' : 'pass', text.title, withRemark(text.details, e.type === 'halt' && e.remark)]);
     }
     if (!rows.length) rows.push(['', '', 'No station logged yet.']);
@@ -160,7 +162,7 @@ function showClockLog() {
     }
     return;
   }
-  const newest = log[log.length - 1];
+  const newest = entries[entries.length - 1];
   if (liveStop) {
     head.className = 'head stop';
     setLine(head, `▸ Stopped now: ${liveStop.where}`, ` · ${stoodFor()} min`);

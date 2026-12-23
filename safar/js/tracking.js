@@ -112,6 +112,7 @@ async function loadStations() {
     stationListsLoaded = true;
     edgeGraph = null;   // links were filtered by the stations known when the graph was built
     restoreRoute();
+    renameWayStops();
     // A page open meanwhile (the Account page, say) stays open: Back then leads to the route screen.
     if (!route && !tracking) { if (PAGES.some(page => !$('page-' + page).hidden)) screenNow = 'route'; else showScreen('route'); }
     try { localStorage.setItem('safar-stations-v2', JSON.stringify({catalog: rows, osm: osmRows})); }
@@ -193,8 +194,11 @@ function topSpeed(from, to) {
   return top;
 }
 const entryStart = e => e.type === 'halt' ? e.arr : e.t, entryEnd = e => e.type === 'halt' ? e.dep : e.t;
-// For each entry, the one before it in time: the one that ended last by the time it began. The log keeps the order
-// the entries were written in, and a station is written after the stops on the way it saw while in range.
+// The log in order of time, as it is shown and exported: each entry by when it began. The log itself keeps the order
+// the entries were written in, which addStation goes by: a station is written once the train is away from it, after
+// the stops on the way it saw while in range, also those that came later.
+const logByTime = () => log.slice().sort((a, b) => entryStart(a) - entryStart(b));
+// For each entry, the one before it in time: the one that ended last by the time it began.
 function entriesBefore() {
   const byEnd = log.slice().sort((a, b) => entryEnd(a) - entryEnd(b)), before = new Map();
   for (const e of log) {
@@ -230,6 +234,36 @@ function wayEntryFor(stop) {
     && dist(prev.lat, prev.lon, stop.lat, stop.lon) <= WAY_MERGE ? prev : null;
 }
 
+// A stop on the way is named from a station chosen for the log, by how far from it the stop was: with a route from one
+// of its ticked stations, however near one without its tick is.
+const wayName = (name, d) => (name ? `On the way (${(d / 1000).toFixed(2)} km from ${name})` : 'On the way');
+// The nearest of the stations chosen for the log to a place, and how far it is ({s, d}); null with none ticked, or
+// when the place is not known.
+function nearestLogged(lat, lon) {
+  let best = null;
+  for (const s of route || stations) {
+    if (skipIds.has(s.id)) continue; // unticked in the route list
+    const d = dist(lat, lon, s.lat, s.lon);
+    if (d < (best ? best.d : Infinity)) best = {s, d};
+  }
+  return best;
+}
+// Up to version 100207 a stop was named from the nearest station of the route, its tick on or off. As the app opens
+// with its route, the log's stops named from a station without its tick are named from the nearest with one.
+function renameWayStops() {
+  if (!route) return;
+  let renamed = false;
+  for (const e of log) {
+    const from = e.way && /^On the way \([\d.]+ km from (.+)\)$/.exec(e.name)?.[1];
+    const named = from ? route.filter(s => s.name === from) : [];
+    const near = named.length && named.every(s => skipIds.has(s.id)) ? nearestLogged(e.lat, e.lon) : null;
+    if (!near) continue;
+    e.name = wayName(near.s.name, near.d);
+    renamed = true;
+  }
+  if (renamed) saveLog();
+}
+
 // A stop away from a station (signal, crossing, outer), written once; only after the train has moved, so sitting
 // still before the journey is not one.
 function logWayStop(stop, name, d) {
@@ -241,8 +275,7 @@ function logWayStop(stop, name, d) {
     saveLog();
     return;
   }
-  const place = name ? `On the way (${(d / 1000).toFixed(2)} km from ${name})` : 'On the way';
-  addLog({name: place, id: '', source: 'GPS', type: 'halt', arr: stop.start, dep: stop.end,
+  addLog({name: wayName(name, d), id: '', source: 'GPS', type: 'halt', arr: stop.start, dep: stop.end,
     ...(Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? {way: true, lat: stop.lat, lon: stop.lon} : {})});
 }
 
@@ -334,7 +367,7 @@ function decideClosed(force = false) {
 }
 
 // The stop in progress is over at time t: every station in range remembers it with its own distance; with none in
-// range it is a stop on the way.
+// range it is a stop on the way, named from the nearest station chosen for the log.
 function endStop(t) {
   if (!openStop) return;
   if (t - openStop.start >= MIN_HALT * 1000) {
@@ -353,7 +386,10 @@ function endStop(t) {
       v.stops.push({...stop, d: v.stopD, owner});
       seen = true;
     }
-    if (!seen) logWayStop(stop, openStop.near, openStop.d);
+    if (!seen) {
+      const near = nearestLogged(stop.lat, stop.lon);
+      logWayStop(stop, near?.s.name, near?.d);
+    }
   }
   for (const v of Object.values(state)) v.stopD = null;
   openStop = null;
@@ -527,7 +563,7 @@ function processPosition(p) {
         leaving = speed < stopSpeed();
       }
     } else if (speed < (leaving ? Math.min(MOVE_SPEED, stopSpeed()) : stopSpeed())) {
-      openStop = {start: t, moved: heading != null, near: null, d: 0, still: speed < MOVE_SPEED, lat, lon};
+      openStop = {start: t, moved: heading != null, still: speed < MOVE_SPEED, lat, lon};
       leaving = false;
     } else if (speed >= stopSpeed()) {
       leaving = false;
@@ -562,28 +598,29 @@ function processPosition(p) {
       delete state[k];
     }
   }
-  if (openStop && openStop.near == null && nearest) { openStop.near = nearest.s.name; openStop.d = nearest.d; }
   decideClosed();
   if (nearest) $('now').textContent = `Nearest station: ${nearest.s.name} (${(nearest.d/1000).toFixed(2)} km, estimated)`;
   else $('now').textContent = 'Nearest station: no data';
   liveStop = null;
+  // The station the stop in progress is named from; without a route the nearest of all.
+  const named = openStop && (route ? nearestLogged(lat, lon) : nearest);
   let atStation = false;
-  if (openStop && nearest && t - openStop.start >= MIN_HALT * 1000) {
-    const near = state[stationKey(nearest.s)];
-    atStation = nearest.d <= NEAR || (nearest.d <= SLOW_REACH && near && !near.done && spans(near, stationKey(nearest.s)));
-    if (atStation) liveStop = {where: stationLabel(nearest.s), start: openStop.start, station: nearest.s};
+  if (openStop && t - openStop.start >= MIN_HALT * 1000) {
+    const station = named?.s, visit = station && state[stationKey(station)];
+    atStation = station && (named.d <= NEAR || (named.d <= SLOW_REACH && visit && !visit.done && spans(visit, stationKey(station))));
+    if (atStation) liveStop = {where: stationLabel(station), start: openStop.start, station};
     else if (openStop.moved) {
       // A stop that will join the stop on the way before it shows as that one: its place, and since its first stop.
       const joins = wayEntryFor(openStop);
-      liveStop = joins ? {where: englishName(joins.name), start: joins.arr, station: nearest.s}
-        : {where: `On the way (${(nearest.d / 1000).toFixed(2)} km from ${nearest.s.name})`, start: openStop.start, station: nearest.s};
+      liveStop = joins ? {where: englishName(joins.name), start: joins.arr, station}
+        : {where: wayName(station?.name, named?.d), start: openStop.start, station};
     }
   }
   // Halted where the route ends, after moving: at its last station, or in that station's zone after coming within
   // NEAR of it (a goods train runs past the station into its yard).
   if (liveStop && openStop.moved && stopAtEnd) {
     const end = routeEnd(), v = end && state[stationKey(end)];
-    if (end && ((atStation && nearest.s === end) || (v && v.bestD <= NEAR))) arrival = {end, from: openStop.start};
+    if (end && ((atStation && named.s === end) || (v && v.bestD <= NEAR))) arrival = {end, from: openStop.start};
   }
   showLiveStop(t);
   if (index != null) showRoutePosition(p, index);
