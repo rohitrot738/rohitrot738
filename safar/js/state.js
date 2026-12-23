@@ -17,7 +17,7 @@ const PLACE_ACCURACY = 100; // m; a position less accurate than this is offered 
 let myStations = readMine(), myRoutes = readMyRoutes(), listed = [], handStops = [], editingMine = null;
 // The station lists as read, before the user's changes of location (places) are put on them.
 let places = readPlaces(), catalogList = [], osmList = [];
-let openStop = null;  // the stop in progress: {start, moved, near, d, still}
+let openStop = null;  // the stop in progress: {start, moved, still, lat, lon}, its place where it began
 let leaving = false;  // moved off from a standstill at 2.7 km/h and not yet at 5 km/h
 let closed = [];      // visits that only reached a wide ring and left the zone, waiting to be compared
 let activeKeys = new Set(); // the stations watched now, by key

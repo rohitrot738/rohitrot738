@@ -112,13 +112,14 @@ function csvTime(t) {
 // named with its code (none for a stop on the way); where its data came from is not written.
 const CSV_LOG_HEAD = ['Station', 'Station Code', 'Halt/Pass', 'Arrival', 'Departure', 'Passing speed (km/h)',
   'Top speed on the way (km/h)', 'Remark'];
-// The journey log's rows, a value for each of CSV_LOG_HEAD, its times as time writes them (by default as they are, in
-// ms). A station passed has its time under Departure, as a guard's journal has it, with no Arrival; the station the
-// journey ended at (end, see arriveAtEnd) has its Arrival only. Passing speed: the speed a station was passed at; top
-// speed: the highest speed on the way to the entry from the one before; remark: why the train stopped there.
+// The journey log's rows, in order of time, a value for each of CSV_LOG_HEAD, its times as time writes them (by
+// default as they are, in ms). A station passed has its time under Departure, as a guard's journal has it, with no
+// Arrival; the station the journey ended at (end, see arriveAtEnd) has its Arrival only. Passing speed: the speed a
+// station was passed at; top speed: the highest speed on the way to the entry from the one before; remark: why the
+// train stopped there.
 function logRows(time = t => t) {
   const before = entriesBefore();
-  return log.map(e => [englishName(e.name), stationCode(e), ...(e.type === 'halt'
+  return logByTime().map(e => [englishName(e.name), stationCode(e), ...(e.type === 'halt'
     ? ['halt', time(e.arr), e.end ? '' : time(e.dep), '']
     : ['pass', '', time(e.t), Number.isFinite(e.kmh) ? e.kmh : '']),
     topOnTheWay(e, before.get(e)) ?? '', e.type === 'halt' && e.remark ? e.remark : '']);
@@ -246,7 +247,7 @@ try {
       if (Array.isArray(saved.loggedStops)) loggedStops = saved.loggedStops;
       leaving = saved.leaving === true;
       if (saved.openStop && Number.isFinite(saved.openStop.start)) {
-        openStop = {moved: true, near: null, d: 0, ...saved.openStop};
+        openStop = {moved: true, ...saved.openStop};
         heading = 0;
       }
       if (saved.mode) $('mode').value = saved.mode;

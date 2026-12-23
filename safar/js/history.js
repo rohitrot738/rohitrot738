@@ -4,22 +4,26 @@
 // The Log history page (from the menu) lists them: a journey's log can be looked at again, downloaded as CSV or PDF
 // as it was, or deleted.
 const LOG_HISTORY_KEY = 'safar-log-history', LOG_HISTORY_KEEP = 10;
-// The journeys kept, newest first ({saved, details, rows}); anything else kept is left out.
+// The journeys kept, newest first ({saved, details, rows}), each with its rows in order of time (up to version 100207
+// they were kept in the order they were written in); anything else kept is left out.
 function readLogHistory() {
   try {
     const kept = JSON.parse(localStorage.getItem(LOG_HISTORY_KEY) || '[]');
     return Array.isArray(kept) ? kept.filter(j => j && Number.isFinite(j.saved) && Array.isArray(j.rows) && j.rows.every(Array.isArray) &&
-      j.details && typeof j.details === 'object' && !Array.isArray(j.details)).map(j => ({...j, rows: j.rows.map(passUnderDeparture)})) : [];
+      j.details && typeof j.details === 'object' && !Array.isArray(j.details)).map(j => ({...j,
+      rows: j.rows.map(passUnderDeparture).sort((a, b) => rowStart(a) - rowStart(b))})) : [];
   } catch (e) { return []; }
 }
 // A station passed has its time under Departure (logRows); a journey kept before that (version 100201) had it under
 // Arrival, and reads the same way.
 const passUnderDeparture = row => row[2] === 'pass' && Number.isFinite(row[3]) && !Number.isFinite(row[4])
   ? [...row.slice(0, 3), '', row[3], ...row.slice(5)] : row;
+// When a row's entry began: its Arrival, or a station passed's Departure; Infinity for one with no time.
+const rowStart = row => Math.min(...[row[3], row[4]].filter(Number.isFinite));
 // When a journey began: its earliest entry, or when it was kept if it has no time.
 function journeyStart(journey) {
-  const times = journey.rows.flatMap(row => [row[3], row[4]]).filter(Number.isFinite);
-  return times.length ? Math.min(...times) : journey.saved;
+  const start = Math.min(...journey.rows.map(rowStart));
+  return Number.isFinite(start) ? start : journey.saved;
 }
 // The journey now (journeyNow), kept at the head of Log history: true. The oldest go when there are more than
 // LOG_HISTORY_KEEP, or when the phone has no room for them all; false when there is no room even for this one alone
