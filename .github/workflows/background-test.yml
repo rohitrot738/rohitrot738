@@ -43,7 +43,6 @@ jobs:
 
       - name: Build the debug APK
         run: |
-          python3 loader_pipeline.py
           ./scripts/build_www.sh
           npx cap sync android
           cd android
