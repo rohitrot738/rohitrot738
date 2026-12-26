@@ -76,7 +76,9 @@ final class TrackingSession {
     private static void keep(Location location) {
         FixBuffer.add(location);
         synchronized (TrackingSession.class) {
-            if (recordingFor == null || SystemClock.elapsedRealtime() - pageSeen < FORGOTTEN_MS) return;
+            if (recordingFor == null) return;
+            startGps(recordingFor); // GPS switched on only now, with the app out of sight
+            if (SystemClock.elapsedRealtime() - pageSeen < FORGOTTEN_MS) return;
             Log.i(TAG, "The journey was never stopped, and the app not opened again: its recording ends");
             journey(recordingFor).edit().putBoolean(GOES_ON, false).apply();
             TrackingService.stop(recordingFor);
