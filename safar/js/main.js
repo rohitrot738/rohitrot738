@@ -220,6 +220,7 @@ try {
   console.warn('Could not read the saved station list', e);
 }
 loadStations();
+hearNativeFixes();
 try {
   const saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
   if (saved && stations.length) {
@@ -256,13 +257,14 @@ try {
       // The page was opened again during a journey (Android may close and reopen it while the screen is off). The
       // journey goes on from the last fix it had: the native side keeps the fixes of the time between, and they
       // are taken from there.
-      start({resumeFrom: Number(saved.lastFixTime) || last?.t || 0, previousWatcher: saved.watcher ?? null});
+      start({resumed: true, resumeFrom: Number(saved.lastFixTime) || last?.t || 0, previousWatcher: saved.watcher ?? null});
       $('status').textContent = 'The last tracking session was resumed. ' + $('status').textContent;
     }
   }
 } catch (e) {
   console.warn('The last tracking session could not be resumed', e);
 }
+endForgottenRecording();
 restoreRoute();
 showScreen(route || tracking || hasSavedRoute() ? 'main' : 'route');
 initAccount();

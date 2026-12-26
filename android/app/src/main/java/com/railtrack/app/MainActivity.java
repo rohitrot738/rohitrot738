@@ -58,7 +58,7 @@ public class MainActivity extends BridgeActivity {
             Location location = intent.getParcelableExtra("location");
             if (location == null) return;
             FixBuffer.add(location);
-            TrackingSession.onFix(context);
+            TrackingSession.record(context);
         }
     };
 
@@ -192,8 +192,13 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
-    /** Back as the phone does it without this app's own handling. */
+    /**
+     * Back as the phone does it without this app's own handling. During a journey the app goes behind the others, as
+     * with Home, and its page goes on with the log: Android would close the screen instead when the app was not opened
+     * from the home screen (after an update, from the installer's "Open"), and before Android 12 always.
+     */
     private void passBack() {
+        if (TrackingSession.goesOn(this) && moveTaskToBack(true)) return;
         backCallback.setEnabled(false);
         getOnBackPressedDispatcher().onBackPressed();
         backCallback.setEnabled(true);
@@ -203,7 +208,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         visible = new WeakReference<>(this);
-        TrackingSession.retryGps(this);
+        TrackingSession.record(this);
         TrackingSession.prompt(this);
         boolean asked = getIntent() != null && getIntent().getBooleanExtra(AppUpdate.EXTRA_UPDATE, false);
         if (asked) getIntent().removeExtra(AppUpdate.EXTRA_UPDATE);
@@ -219,9 +224,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         LocalBroadcastManager.getInstance(this).unregisterReceiver(fixReceiver);
-        // Recreated for a configuration change, the screen comes straight back and its page takes the journey up
-        // again, keeping the fixes; the GPS listener goes on keeping them meanwhile.
-        if (!isChangingConfigurations()) TrackingSession.end(this);
+        // A journey goes on without the screen (TrackingService); the page takes it up again when the app is opened.
         updates.shutdownNow();
         if (updateDialog != null) updateDialog.dismiss();
         super.onDestroy();

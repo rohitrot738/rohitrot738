@@ -66,6 +66,7 @@ module.exports = async () => {
       }
       : {addWatcher: async (_options, callback) => { liveFix = callback; return 'w'; }, removeWatcher: async () => {}}
   });
+  sessionsEnded = 0;                                       // the page opened with no journey to take up
   asleep.elements.start.onclick();
   await flush();
   assert.equal(buffersCleared, 1);

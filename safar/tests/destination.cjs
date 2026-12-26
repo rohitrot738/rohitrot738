@@ -141,6 +141,7 @@ module.exports = async function destinationChecks() {
         status: async () => ({backgroundLocation: true, batteryUnrestricted: true, notifications: true, version: 100200}), openSettings: async () => {}}
       : {addWatcher: async (_options, callback) => { liveFix = callback; return 'w'; }, removeWatcher: async () => {}}
   });
+  sessionsEnded = 0;   // the page opened with no journey to take up
   asleep.elements.start.onclick();
   await flush();
   liveFix({latitude: 28.05, longitude: 77, accuracy: 10, speed: 10, time: 100000}, null);
