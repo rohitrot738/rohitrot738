@@ -5,4 +5,4 @@ set -e
 cd "$(dirname "$0")/.."
 rm -rf www && mkdir -p www
 node safar/assemble.cjs www/index.html
-cp safar/stations.json safar/osm-stations.json safar/edges.json safar/osm-station-routes.json safar/ir-codes.json www/
+cp safar/stations.json safar/osm-stations.json safar/edges.json safar/osm-station-routes.json safar/track-links.json safar/ir-codes.json www/

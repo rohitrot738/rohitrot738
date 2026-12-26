@@ -624,6 +624,70 @@ module.exports = async () => {
   }
   assert.equal(new Set(patnaCodes).size, patnaCodes.length);
 
+  // ---- A station the network joins to one neighbour only. Middle is linked to Alpha, not to Beta, and the link from
+  // Alpha to Beta goes past it: the route from Alpha to Beta left it out (Barkisalaiya, between Ankorha and Nabinagar
+  // Road). track-links.json has the links that were wanting, found along OpenStreetMap's track, and with them the
+  // route has it; from Middle it goes straight on to Beta, not back by Alpha. Cabin has no link in the other two
+  // files and lies on the line between Beta and Gamma: a track link of its own, to a yard, leaves it on that route.
+  const oneSided = stationFetcher([['A', 'Alpha', 28, 77], ['M', 'Middle', 28.05, 77.001], ['B', 'Beta', 28.1, 77],
+    ['K', 'Cabin', 28.15, 77.0003], ['Y', 'Yard', 28.15, 77.03], ['D', 'Bend', 28.15, 77.05], ['C', 'Gamma', 28.2, 77]]);
+  const oneSidedRoute = async (from, to, trackLinks, passing) => {
+    const app = setup(async url => url === 'edges.json'
+      ? {ok: true, json: async () => [['A', 'B', 11.12], ['A', 'M', 5.56], ['B', 'C', 11.12]]}
+      : url === 'osm-station-routes.json' ? {ok: true, json: async () => ({schema_version: 1, edges: []})}
+      : url === 'track-links.json' ? {ok: !!trackLinks, status: 404, json: async () => ({schema_version: 1, edges: trackLinks, passing})}
+      : oneSided(url));
+    await flush();
+    app.elements.origin.value = from;
+    app.elements.destination.value = to;
+    await app.elements['find-route'].onclick();
+    return app.elements['route-list'].children.map(rowName);
+  };
+  const trackLinks = [['M', 'B', 5561], ['K', 'Y', 2920]];
+  assert.deepEqual(await oneSidedRoute('A', 'C', trackLinks),
+    ['Alpha (A)', 'Middle (M)', 'Beta (B)', 'Cabin (K)', 'Gamma (C)']);
+  assert.deepEqual(await oneSidedRoute('M', 'B', trackLinks), ['Middle (M)', 'Beta (B)']);
+  // Bend is on the track from Beta to Gamma, but the line goes a long way round to it, longer than the link between
+  // the two says: that link is one that passes a station by (the file says so), and gives way to the two by Bend.
+  assert.deepEqual(await oneSidedRoute('A', 'C', [...trackLinks, ['B', 'D', 7440], ['D', 'C', 7440]], [['B', 'C'], ['A', 'B']]),
+    ['Alpha (A)', 'Middle (M)', 'Beta (B)', 'Bend (D)', 'Gamma (C)']);
+  // Without the file (it did not load) the other two still make the route.
+  assert.deepEqual(await oneSidedRoute('A', 'B', null), ['Alpha (A)', 'Beta (B)']);
+
+  // The same on the real data: Mughal Sarai to Barwadih goes by Barkisalaiya, and other routes by the stations that
+  // were left out the same way, each between its two neighbours.
+  const realRoute = async (from, to) => {
+    const app = setup(async url => ({ok: true, json: async () => read(url)}));
+    await flush();
+    app.elements.origin.value = from;
+    app.elements.destination.value = to;
+    await app.elements['find-route'].onclick();
+    return app.elements['route-list'].children.map(rowName).map(name => name.match(/\(([^)]+)\)$/)?.[1] || name);
+  };
+  const trackFile = read('track-links.json'), everyStation = new Map([...database, ...readJson('osm-stations.json').map(row => [row[0], row[1], row[2], row[3]])]
+    .map(row => [row[0], row]));
+  const linkKey = (a, b) => [a, b].sort().join(' ');
+  const oldLinks = new Set([...readJson('edges.json'), ...readJson('osm-station-routes.json').edges].map(([a, b]) => linkKey(a, b)));
+  // Each of its links joins two stations of the lists, as far apart as the link says; each link it takes away is one
+  // the other files have, and there is still a way between its two stations, by one or more others and hardly longer.
+  assert.deepEqual(trackFile.edges.filter(([a, b, metres]) => !everyStation.has(a) || !everyStation.has(b)
+    || Math.abs(metres / 1000 - straight(everyStation.get(a).slice(2), everyStation.get(b).slice(2))) > 0.02), []);
+  assert.ok(trackFile.edges.length > 2000 && trackFile.passing.length > 1500);
+  assert.deepEqual(trackFile.passing.filter(([a, b]) => !oldLinks.has(linkKey(a, b))), []);
+  const network = setup(async url => ({ok: true, json: async () => read(url)}));
+  await flush();
+  const graph = await network.context.getGraph();
+  assert.deepEqual(trackFile.passing.filter(([a, b]) => {
+    const way = network.context.shortestRoute(graph, a, b);
+    const metres = way ? way.slice(1).reduce((sum, id, i) => sum + graph.get(way[i]).get(id), 0) : Infinity;
+    return !way || way.length < 3 || metres > 2000 * straight(everyStation.get(a).slice(2), everyStation.get(b).slice(2)) + 300;
+  }), []);
+  for (const [from, to, ...parts] of [['DDU', 'BRWD', 'ANH BSYA NBG'], ['BRWD', 'DDU', 'NBG BSYA ANH'], ['BSYA', 'BRWD', 'BSYA NBG'],
+    ['GAYA', 'KQR', 'GAYA SICY MPO', 'GAP YGM BSCP NGY DLW LBZ GJD'], ['KQR', 'GMO', 'DSME CBH KSHR HZD GRBH CCK KRMB CDB CEME PNME'], ['GAYA', 'PNBE', 'PFT JTDM PPN'], ['PNBE', 'KIUL', 'PNC DDGJ BKG', 'KOO MJM SMBH']]) {
+    const codes = ` ${(await realRoute(from, to)).join(' ')} `;
+    for (const part of parts) assert.ok(codes.includes(` ${part} `), `${from} to ${to} goes by ${part}: ${codes}`);
+  }
+
   // The journey from the report, on the real data: down the Grand Chord from before Bhabua Road to past Pusauli, a
   // fix every 2 seconds at 90 km/h. Bhabua Road, Muthani and Pusauli are each logged once, as the train reaches
   // them, with a route and without one. (Muthani was logged at Bhabua Road; without a route OSM's own Muthani was

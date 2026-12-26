@@ -492,7 +492,7 @@ async function main() {
   const afterRoute = await page.run(`return {screens: [document.getElementById('route-screen').hidden, document.getElementById('main-screen').hidden], note: document.getElementById('route-note').textContent};`);
   check(afterRoute.screens[0] === true && afterRoute.screens[1] === false, 'a found route opens the main screen', afterRoute.note);
   const place = code => routeNames.findIndex(name => name.endsWith(`(${code})`));
-  for (const [before, code, after] of [['DNR', 'NEO', 'SDE'], ['JMIR', 'ARA', 'JGWL'], ['KCA', 'EOCM', 'MGS']])
+  for (const [before, code, after] of [['DNR', 'NEO', 'SDE'], ['JMIR', 'ARA', 'JGWL'], ['KCA', 'EOCM', 'MGS'], ['BYN', 'SKRI', 'RPR'] /* from track-links.json */])
     check(place(before) >= 0 && place(before) < place(code) && place(code) < place(after), `the Patna to Mughal Sarai route has ${code} in its place`);
   await page.run(`document.getElementById('route-list').scrollIntoView({block: 'start'});`);
   await sleep(800);
