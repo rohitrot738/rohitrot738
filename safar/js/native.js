@@ -23,6 +23,7 @@ async function showBackgroundStatus() {
     if (status.backgroundLocation === false) missing.push('Set the location permission to "Allow all the time"');
     if (status.batteryUnrestricted === false) missing.push('Set battery use to "Unrestricted / No restrictions"');
     if (status.notifications === false) missing.push('Turn on notifications');
+    if (status.powerSaving === true) missing.push('Turn off Battery saver');
     const text = document.createElement('div');
     text.textContent = (missing.length
       ? 'To log with the screen off, in the phone settings: ' + missing.join(' · ')
@@ -109,9 +110,22 @@ document.addEventListener?.('visibilitychange', () => {
   if (document.visibilityState === 'visible' && tracking && !wakeLock) acquireWakeLock(session);
 });
 
-// A new journey, or ({resumeFrom: time}) one that was running when the page was closed, taken up again from the
-// last fix it had; previousWatcher is the native location watcher that page had.
-function start({resumeFrom = 0, previousWatcher = null} = {}) {
+// The app records a journey by itself, whatever becomes of this page. A page that opens with no journey to take up
+// ends a recording still going on in the app, as no page is left that would.
+function endForgottenRecording() {
+  if (tracking) return;
+  try { nativePlugin('SafarBuffer')?.end?.()?.catch?.(() => {}); } catch (e) { /* not native */ }
+}
+
+// The native side says when it has kept a new fix, from the location plugin or from the GPS receiver itself, which
+// can be seconds ahead of the plugin: it is read at once.
+function hearNativeFixes() {
+  try { nativePlugin('SafarBuffer')?.addListener?.('fix', () => { drainFixes(); }); } catch (e) { /* an older app */ }
+}
+
+// A new journey, or ({resumed: true}) one that was running when the page was closed, taken up again from the last
+// fix it had (resumeFrom, 0 when it had none yet); previousWatcher is the native location watcher that page had.
+function start({resumed = false, resumeFrom = 0, previousWatcher = null} = {}) {
   if (tracking || watchId != null || nativeWatcher != null) return;
   tracking = true;
   const mode = $('mode').value;
@@ -144,10 +158,10 @@ function start({resumeFrom = 0, previousWatcher = null} = {}) {
   // The native side drops the last journey's fixes (not when one is taken up again), keeps the phone awake,
   // listens to the GPS receiver itself and asks for "Allow all the time" and for no battery restriction.
   try {
-    if (fixBuffer?.begin) fixBuffer.begin({keep: lastFixTime > 0})?.catch?.(() => {});
-    else if (!lastFixTime) fixBuffer?.clear?.()?.catch?.(() => {});
+    if (fixBuffer?.begin) fixBuffer.begin({keep: resumed})?.catch?.(() => {});
+    else if (!resumed) fixBuffer?.clear?.()?.catch?.(() => {});
   } catch (e) { fixBuffer = null; }
-  if (lastFixTime) drainFixes(); // the fixes of the time the page was closed
+  if (resumed) drainFixes(); // the fixes of the time the page was closed
   showBackgroundStatus();
   if (!backgroundGeo) {
     startWeb(mode !== 'network');
@@ -171,10 +185,10 @@ function start({resumeFrom = 0, previousWatcher = null} = {}) {
       }
       startWeb(mode !== 'network');
     };
-    // The watcher's id comes back directly from the app's own plugin object and as a promise from Capacitor's.
+    // The watcher's id comes back directly from the app's own plugin object and as a promise from Capacitor's. No
+    // backgroundMessage: with one the plugin shows a notification and keeps the location on only as long as the
+    // app's screen is there; the app's own service does both for the whole journey (TrackingService).
     new Promise(resolve => resolve(backgroundGeo.addWatcher({
-      backgroundTitle: 'Safar Saathi',
-      backgroundMessage: 'Recording station passes and halts',
       requestPermissions: true,
       stale: false,
       distanceFilter: 0

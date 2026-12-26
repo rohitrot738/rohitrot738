@@ -61,6 +61,11 @@
                 <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
             </intent-filter>
         </receiver>
+        <!-- Records a journey, with the app's screen or without it. -->
+        <service
+            android:name=".TrackingService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
         <service
             android:name=".UpdateCheckService"
             android:permission="android.permission.BIND_JOB_SERVICE"

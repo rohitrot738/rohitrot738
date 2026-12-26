@@ -2,7 +2,8 @@
 // Runs the debug build of the app on an Android emulator and checks that a journey goes on being recorded however the
 // app is left: with Home, with Back, swiped away from the recent apps, with power saving on, and when Android ends the
 // app's process. Each time the train passes a station while the app is away; back in the app, that station must be in
-// the journey log with the time it was passed.
+// the journey log with the time it was passed. And with the app open, how long the speed on the screen takes to follow
+// the train's, beside the browser's own location (what the app's first versions went by) and the location plugin's.
 //
 // Usage: node scripts/android_background.mjs path/to/app-debug.apk   (an emulator must be running and seen by adb)
 import fs from 'node:fs';
@@ -31,16 +32,20 @@ const WAYS = [
   ['with Back', pressBack],
   ['with Home, power saving on and the screen off', async () => {
     shell('input keyevent KEYCODE_HOME');
-    quiet(() => shell('cmd battery unplug'));
-    quiet(() => shell('cmd power set-mode 1'));
-    await sleep(1000);
+    // A phone on its charger does not save power.
+    quiet(() => shell('dumpsys battery unplug'));
+    quiet(() => shell('dumpsys battery set level 40'));
+    await sleep(2000);
+    log('power saving asked for:', quiet(() => shell('cmd power set-mode 1')) || 'ok');
+    await sleep(2000);
+    const saving = quiet(() => shell('settings get global low_power'));
+    check(saving === '1', 'power saving is on', saving);
     shell('input keyevent KEYCODE_SLEEP');
-    log('power saving:', (quiet(() => shell('dumpsys power')).match(/mBatterySaverEnabled=\w+|Battery Saver is currently: \w+|mIsPowerSaveMode=\w+/g) || ['?']).join(' '));
   }, () => {
     shell('input keyevent KEYCODE_WAKEUP');
     quiet(() => shell('wm dismiss-keyguard'));
     quiet(() => shell('cmd power set-mode 0'));
-    quiet(() => shell('cmd battery reset'));
+    quiet(() => shell('dumpsys battery reset'));
   }],
   ['by swiping it away from the recent apps', async () => {
     shell('input keyevent KEYCODE_HOME');
@@ -56,10 +61,48 @@ const WAYS = [
   }]
 ];
 
+// How long the train's new speed takes to be on the screen, and to come by each way there is: "browser" is what the
+// app's first versions went by, "plugin" the location plugin's word to the page, "app" the app's own.
+async function speedDelay(page, {lat, lon}) {
+  await page.run(`
+    window.seen = [];
+    const note = (how, speed) => { if (speed != null) seen.push([how, Date.now(), Math.round(speed)]); };
+    window.browserWatch = navigator.geolocation.watchPosition(p => note('browser', p.coords.speed * 3.6), () => {}, {enableHighAccuracy: true, maximumAge: 5000, timeout: 60000});
+    window.pluginWatch = await Capacitor.Plugins.BackgroundGeolocation.addWatcher({requestPermissions: false, stale: false, distanceFilter: 0},
+      p => { if (p) note('plugin', p.speed * 3.6); });
+    let read = lastFixTime;
+    Capacitor.Plugins.SafarBuffer.addListener('fix', async () => {
+      for (const f of (await fixBuffer.drain({after: read})).fixes) { read = Math.max(read, f.time); note('app', f.speed * 3.6); }
+    });
+    window.speedSeen = new MutationObserver(() => note('screen', Number(document.getElementById('speed').textContent)));
+    speedSeen.observe(document.getElementById('speed'), {childList: true, characterData: true, subtree: true});`);
+  const metre = 1 / (111195 * Math.cos(lat * Math.PI / 180)), changes = [];
+  for (let i = 0; i < 6; i++) {
+    const kmh = i % 2 ? 90 : 30;
+    changes.push([deviceTime(), kmh]);
+    for (let j = 0; j < 4; j++) { setFix(lat, lon + (i * 4 + j) * 15 * metre, kmh); await sleep(1100); }
+  }
+  const seen = await page.run(`
+    navigator.geolocation.clearWatch(browserWatch);
+    await Capacitor.Plugins.BackgroundGeolocation.removeWatcher({id: pluginWatch});
+    speedSeen.disconnect();
+    return seen;`);
+  const delays = {};
+  for (const how of ['browser', 'plugin', 'app', 'screen']) {
+    delays[how] = changes.slice(1).map(([from, kmh], i) => {
+      const next = changes[i + 2]?.[0] ?? Infinity;
+      const first = seen.find(([by, time, speed]) => by === how && time >= from && time < next && Math.abs(speed - kmh) <= 3);
+      return first ? first[1] - from : null;
+    });
+  }
+  log('delay of a new speed, in ms:', JSON.stringify(delays));
+  return delays;
+}
+
 async function main() {
   install(apk);
   log('Android', shell('getprop ro.build.version.release'), 'API', shell('getprop ro.build.version.sdk'));
-  setFix(25.548889, 84.662596);
+  setFix(26.3, 85.9);   // away from the route, so that no station is in the log by the start
   launch();
   let page = await openPage();
   await page.run(`
@@ -81,6 +124,8 @@ async function main() {
   const logged = await page.run(`return log.map(e => e.id);`);
   check(logged.includes(places[0].id), 'with the app open, the station passed is in the log', logged.join(' '));
   check(recording(), 'the journey is recorded by a service in the foreground');
+  const {screen} = await speedDelay(page, {lat: places[0].lat, lon: places[0].lon + 0.02});
+  check(screen.every(ms => ms != null && ms <= 3000), 'a new speed is on the screen within 3 seconds', screen.join(' '));
 
   for (const [i, [how, leave, comeBack]] of WAYS.entries()) {
     const station = places[i + 1], before = pid();

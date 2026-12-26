@@ -63,6 +63,8 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     // The location plugin broadcasts each fix through this; MainActivity listens to keep them (FixBuffer).
     implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.0.0"
+    // Google's combined location, for the app's own recording service; the version the location plugin brings.
+    implementation "com.google.android.gms:play-services-location:21.0.1"
     // The BPC scanner (SafarScanPlugin): Google's document scanner, and ML Kit to read the scanned page's text and its
     // square code, all on the phone. They come through Google Play services, which download what they need once, so
     // the app stays small. The debug build, which the emulator test drives, also carries ML Kit's reading in the APK

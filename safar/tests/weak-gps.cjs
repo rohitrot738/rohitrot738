@@ -72,7 +72,7 @@ module.exports = async function weakGpsChecks() {
   for (let i = 0; i < 6; i++) { tg += 5000; gone.watches[0].success(fix(before(1290), tg, 0)); }
   const lastFine = tg;
   for (let i = 1; i <= 12; i++) gone.watches[0].success(at(before(i % 2 ? 850 : 1350), 77, lastFine + i * 10000, null, 300));
-  assert.match(gone.elements.status.textContent, /^Location found \(±10 m\)/);   // within 2 minutes: left out
+  assert.match(gone.elements.status.textContent, /^Weak GPS \(±300 m\); the last exact location is from /);   // within 2 minutes: left out
   assert.deepEqual(kept(gone), []);
   for (let i = 13; i <= 60; i++) gone.watches[0].success(at(before(i % 2 ? 850 : 1350), 77, lastFine + i * 10000, null, 300));
   assert.match(gone.elements.status.textContent, /^Location found \(±300 m\)/);

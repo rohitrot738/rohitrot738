@@ -429,8 +429,23 @@ function roughLeftOut(p) {
   return p.timestamp - lastFineAt <= (openStop ? ROUGH_STAND : ROUGH_AFTER);
 }
 
+// A fix that is left out still says how fast the train goes: the screen used to stand still with a weak GPS, on the
+// speed of the last finer fix, for up to 2 minutes. Once that fix is ROUGH_SHOWN old, the GPS receiver's own speed is
+// shown from the rough one; a mobile tower's fix has none, and with the train running the speed is then not known.
+const ROUGH_SHOWN = 5000;
+function showRough(p) {
+  const accuracy = p.coords.accuracy;
+  if (p.timestamp - lastFineAt <= ROUGH_SHOWN || accuracy > ACCURACY_LIMIT) return;
+  if (Number.isFinite(p.coords.speed) || !openStop) showSpeed(p, null);
+  $('status').textContent = `Weak GPS (±${Math.round(accuracy)} m); the last exact location is from ${fmt(lastFineAt)}.`;
+}
+
 function onPos(p) {
-  if (!tracking || roughLeftOut(p)) return;
+  if (!tracking) return;
+  if (roughLeftOut(p)) {
+    showRough(p);
+    return;
+  }
   showSpeed(p, latestPosition);
   latestPosition = p;
   const {latitude: lat, longitude: lon, accuracy} = p.coords;

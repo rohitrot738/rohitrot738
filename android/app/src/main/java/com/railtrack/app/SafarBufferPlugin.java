@@ -17,12 +17,28 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /** The page's way to the native side of a journey: the fixes it missed (FixBuffer) and background tracking. */
 @CapacitorPlugin(name = "SafarBuffer")
 public class SafarBufferPlugin extends Plugin {
+    /** Tells the page that a new fix was kept ("fix"), so that it reads it at once. */
+    private final Runnable onFix = () -> notifyListeners("fix", new JSObject());
+
+    @Override
+    public void load() {
+        FixBuffer.open(getContext());
+        FixBuffer.listen(onFix);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        FixBuffer.unlisten(onFix);
+        super.handleOnDestroy();
+    }
+
     /** The fixes later than "after" (a time in milliseconds), oldest first. */
     @PluginMethod
     public void drain(PluginCall call) {
         // The page sends a time in milliseconds, which arrives as a long. PluginCall.getDouble reads only doubles,
         // floats and ints and gave 0 for it, so every drain sent the whole journey's fixes; optDouble reads any number.
         double after = call.getData().optDouble("after", 0);
+        TrackingSession.pageSeen();
         JSObject result = new JSObject();
         result.put("fixes", FixBuffer.after(after));
         call.resolve(result);

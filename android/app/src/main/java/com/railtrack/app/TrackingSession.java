@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
@@ -14,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -21,23 +23,42 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
 
 import com.getcapacitor.JSObject;
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationCallback;
+import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationResult;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
 
 /**
- * What the app does natively for the length of one journey, so tracking goes on with the screen off:
- * the processor is kept awake, the GPS receiver itself is listened to (the location plugin's combined provider goes
- * quiet when the phone thinks it is still), and the user is asked for the two things Android needs for background
- * location: "Allow all the time", and no battery restriction.
+ * What the app does natively for the length of one journey, from Start to Stop, with the screen off, the app minimised
+ * or its screen closed: a service of its own runs in the foreground (TrackingService), and while it does the processor
+ * is kept awake, and both the GPS receiver itself and Google's combined location are listened to (the combined one goes
+ * quiet when the phone thinks it is still, and has mobile towers and Wi-Fi where the receiver hears nothing). The user
+ * is asked for the two things Android needs for background location: "Allow all the time", and no battery restriction.
  */
 final class TrackingSession {
     static final String TAG = "SathiTracking";
     private static final int BACKGROUND_REQUEST = 7341;
     private static final int NOTIFICATION_REQUEST = 7342;
-    private static boolean active, gpsStarted, askedBackground, askedBattery, askedLocationOn, askedNotifications;
+    private static final String JOURNEY = "journey", GOES_ON = "goes-on";
+    /** A journey whose page has not been seen for this long is taken as forgotten, and its recording ends. */
+    private static final long FORGOTTEN_MS = 18 * 60 * 60 * 1000L;
+    private static boolean gpsStarted, fusedStarted, askedBackground, askedBattery, askedLocationOn, askedNotifications;
+    private static long pageSeen = SystemClock.elapsedRealtime();
+    private static Context recordingFor;
     private static PowerManager.WakeLock wakeLock;
+    private static FusedLocationProviderClient fused;
+    private static final LocationCallback fusedFixes = new LocationCallback() {
+        @Override
+        public void onLocationResult(LocationResult result) {
+            for (Location location : result.getLocations()) keep(location);
+        }
+    };
     private static final LocationListener gps = new LocationListener() {
         @Override
         public void onLocationChanged(Location location) {
-            FixBuffer.add(location);
+            keep(location);
         }
 
         @Override
@@ -52,14 +73,73 @@ final class TrackingSession {
 
     private TrackingSession() {}
 
+    private static void keep(Location location) {
+        FixBuffer.add(location);
+        synchronized (TrackingSession.class) {
+            if (recordingFor == null || SystemClock.elapsedRealtime() - pageSeen < FORGOTTEN_MS) return;
+            Log.i(TAG, "The journey was never stopped, and the app not opened again: its recording ends");
+            journey(recordingFor).edit().putBoolean(GOES_ON, false).apply();
+            TrackingService.stop(recordingFor);
+        }
+    }
+
     static synchronized void begin(Activity activity, boolean keepFixes) {
         Context app = activity.getApplicationContext();
-        active = true;
         askedBackground = false;
         askedBattery = false;
         askedLocationOn = false;
         askedNotifications = false;
+        FixBuffer.open(app);
         if (!keepFixes) FixBuffer.clear();
+        pageSeen();
+        journey(app).edit().putBoolean(GOES_ON, true).apply();
+        record(app);
+        prompt(activity);
+    }
+
+    /** Stop: nothing is recorded any more, and the fixes, which the page has read, are dropped. */
+    static synchronized void end(Context context) {
+        Context app = context.getApplicationContext();
+        journey(app).edit().putBoolean(GOES_ON, false).apply();
+        TrackingService.stop(app);
+        unlisten(app);
+        FixBuffer.open(app);
+        FixBuffer.clear();
+    }
+
+    /** Whether a journey goes on: kept on the phone, for a new process that takes it up. */
+    static boolean goesOn(Context context) {
+        return journey(context).getBoolean(GOES_ON, false);
+    }
+
+    private static SharedPreferences journey(Context context) {
+        return context.getSharedPreferences(JOURNEY, Context.MODE_PRIVATE);
+    }
+
+    /** The page is there and reads the fixes. */
+    static synchronized void pageSeen() {
+        pageSeen = SystemClock.elapsedRealtime();
+    }
+
+    /**
+     * Has the journey, if one goes on, recorded: called at its start, when the first fix arrived from the location
+     * plugin (location permission is there now) and when the app is back on screen (location or its permission may have
+     * been switched on meanwhile).
+     */
+    static synchronized void record(Context context) {
+        if (TrackingService.running() && gpsStarted && fusedStarted && wakeLock != null && wakeLock.isHeld()) return;
+        Context app = context.getApplicationContext();
+        if (!goesOn(app) || !(granted(app, Manifest.permission.ACCESS_FINE_LOCATION)
+            || granted(app, Manifest.permission.ACCESS_COARSE_LOCATION))) return;
+        if (TrackingService.running()) listen(app);
+        else TrackingService.start(app);
+    }
+
+    /** The recording service runs: the phone is kept awake and the location listened to. */
+    static synchronized void listen(Context context) {
+        Context app = context.getApplicationContext();
+        FixBuffer.open(app);
+        recordingFor = app;
         if (wakeLock == null) {
             PowerManager power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
             if (power != null) {
@@ -67,34 +147,27 @@ final class TrackingSession {
                 wakeLock.setReferenceCounted(false);
             }
         }
-        // Held for the journey; the limit only guards against a journey that is never stopped.
-        if (wakeLock != null) wakeLock.acquire(18 * 60 * 60 * 1000L);
+        if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(FORGOTTEN_MS);
         startGps(app);
-        prompt(activity);
+        startFused(app);
     }
 
-    static synchronized void end(Context context) {
-        active = false;
+    static synchronized void unlisten(Context context) {
+        recordingFor = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (gpsStarted) {
             LocationManager manager = (LocationManager) context.getApplicationContext().getSystemService(Context.LOCATION_SERVICE);
             if (manager != null) manager.removeUpdates(gps);
             gpsStarted = false;
         }
-    }
-
-    /** A fix arrived from the location plugin: location permission is there now, so the GPS listener can start. */
-    static synchronized void onFix(Context context) {
-        if (active && !gpsStarted) startGps(context.getApplicationContext());
-    }
-
-    /** Back on screen: location or its permission may have been switched on meanwhile. */
-    static synchronized void retryGps(Context context) {
-        if (active && !gpsStarted) startGps(context.getApplicationContext());
+        if (fusedStarted) {
+            fused.removeLocationUpdates(fusedFixes);
+            fusedStarted = false;
+        }
     }
 
     private static void startGps(Context app) {
-        if (gpsStarted || !granted(app, Manifest.permission.ACCESS_FINE_LOCATION)) return;
+        if (gpsStarted) return;
         LocationManager manager = (LocationManager) app.getSystemService(Context.LOCATION_SERVICE);
         if (manager == null) return;
         try {
@@ -103,6 +176,18 @@ final class TrackingSession {
             gpsStarted = true;
         } catch (SecurityException | IllegalArgumentException e) {
             Log.w(TAG, "GPS listener could not start", e);
+        }
+    }
+
+    private static void startFused(Context app) {
+        if (fusedStarted) return;
+        try {
+            if (fused == null) fused = LocationServices.getFusedLocationProviderClient(app);
+            fused.requestLocationUpdates(new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L).build(),
+                fusedFixes, Looper.getMainLooper());
+            fusedStarted = true;
+        } catch (SecurityException e) {
+            Log.w(TAG, "Combined location could not start", e);
         }
     }
 
@@ -199,6 +284,9 @@ final class TrackingSession {
         result.put("backgroundLocation", Build.VERSION.SDK_INT < 29 || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION));
         result.put("batteryUnrestricted", batteryUnrestricted(context));
         result.put("notifications", NotificationManagerCompat.from(context).areNotificationsEnabled());
+        PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        result.put("powerSaving", power != null && power.isPowerSaveMode());
+        result.put("recording", TrackingService.running());
         result.put("gps", gpsStarted);
         result.put("locationOn", locationOn(context));
         try {
