@@ -134,6 +134,26 @@ the station catalog. A station with no link of its own joins its nearest
 linked stations (within 15 km), and long timetable jumps are penalised so a
 route steps station by station.
 
+`safar/track-links.json` puts right what those two files lack. A link of
+theirs can pass a station by that no other link joins to both sides: the
+timetables had Barkisalaiya (BSYA) linked to Ankorah Akorha only, and Ankorah
+Akorha to Nabinagar Road straight past it, so no route had it. Each link up
+to 40 km was followed along the extract's track (`rail` and `narrow_gauge`)
+between its two stations, by the shortest way that nowhere bends by more than
+60 degrees at a point (a train does not turn back) and is not much longer
+than the straight line. The stations that way goes past, a catalog station
+within 150 m of it and an OSM-only one within 50 m, are the ones the link
+passes by. Left out: metro, light-rail and monorail stations, OSM stations
+without a name or named as a catalog station within 5 km, a station within
+300 m of another one on the way, and anything less than 200 m along from
+either end. `edges` has the links between neighbours along the way, as
+`[station_a, station_b, straight_distance_metres]`, that the other two files
+do not have (or have only by a long way round); `passing` has the links that
+pass stations by, which give way to them. A link with no such way in the
+extract (about one in ten) stays as it is. In 1,199 routes between stations
+picked at random the change put in 11 % more stations and lost no route, and
+half as many places were left where a route goes back on itself.
+
 The summary and `coverage.json` report object counts and topology counts.
 `station_nodes_with_shared_track_node` counts OSM station nodes that share
 one or more track nodes. `station_nodes_with_explicit_stop_area_link` counts

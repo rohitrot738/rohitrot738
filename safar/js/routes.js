@@ -16,9 +16,12 @@ async function fetchEdges(url, read) {
 
 async function getGraph() {
   if (edgeGraph) return edgeGraph;
-  const [osm, timetable] = await Promise.all([
-    fetchEdges('osm-station-routes.json', data => data && data.schema_version === 1 ? data.edges : null),
-    fetchEdges('edges.json', data => data)
+  const inMetres = data => data && data.schema_version === 1 ? data.edges : null;
+  let passing = [];   // the links that pass stations by, from the file that has the links to those stations
+  const [osm, timetable, track] = await Promise.all([
+    fetchEdges('osm-station-routes.json', inMetres),
+    fetchEdges('edges.json', data => data),
+    fetchEdges('track-links.json', data => { passing = data?.passing || []; return inMetres(data); })
   ]);
   const known = new Set(stations.map(s => s.id));
   const graph = new Map();
@@ -37,6 +40,10 @@ async function getGraph() {
   // pass over. A route takes them in where they lie on its line (stationsOnLine).
   unlinked = stations.filter(s => !s.id.startsWith('OSM:')
     && ![...(graph.get(s.id)?.values() || [])].some(metres => metres <= LONG_HOP));
+  // A link of the two can pass stations by that no other link joins to both sides. Such a link gives way to the links
+  // from station to station along the track. A station only these reach is still taken in where it lies on a line.
+  for (const edge of track) if (Array.isArray(edge)) add(edge[0], edge[1], edge[2]);
+  for (const [a, b] of passing) { graph.get(a)?.delete(b); graph.get(b)?.delete(a); }
   edgeGraph = graph;
   return graph;
 }
